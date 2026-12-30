@@ -6,3 +6,4 @@ export {
   type Simulation,
   type SimulationState,
 } from './simulation';
+export { gladeMap, type GameMap, type GroundPoint } from './maps/glade';
