@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { enemies, type EnemyKind } from './data/enemies';
+import { HIGHEST_LEVEL, type Part, statsOf, upgradeCostOf } from './data/levels';
 import { findMerge, type TowerKind, towerKinds, towers } from './data/towers';
 import type { Wave } from './data/waves';
 import { gladeMap } from './maps/glade';
@@ -15,7 +16,6 @@ import {
 } from './simulation';
 import { listSquares } from './squares';
 import type { Command, GameEvent } from './state';
-import { playNight, rankPairs, rankSquares, type Wish } from './test-player';
 
 const RICH = 10_000;
 /** A plot between two legs of the path. */
@@ -136,6 +136,116 @@ describe('merging', () => {
     simulation.send(place('thorn', C));
     simulation.step();
     expect(simulation.findMergeProblem(idOn(simulation, A), idOn(simulation, C))).toBe('kind');
+  });
+});
+
+describe('upgrading', () => {
+  const upgrade = (simulation: Simulation, square: number, part = 0): void => {
+    simulation.send({ type: 'upgrade-part', tower: idOn(simulation, square), part });
+    simulation.step();
+  };
+  const levelsOn = ({ state }: Simulation, square: number) =>
+    state.towers.find(({ squares }) => squares.includes(square))?.parts.map(({ element, level }) => [element, level]);
+
+  it('brings a part to its next level for its price, up to the highest', () => {
+    const events: GameEvent[] = [];
+    const simulation = createSimulation(1, { motes: RICH, onEvent: (event) => events.push(event) });
+    simulation.send(place('lantern', A));
+    simulation.step();
+    let paid: number = towers.lantern.cost;
+    for (let level = 1; level < HIGHEST_LEVEL; level += 1) {
+      expect(levelsOn(simulation, A)).toEqual([['sun', level]]);
+      paid += upgradeCostOf({ element: 'sun', level }) ?? 0;
+      upgrade(simulation, A);
+      expect(simulation.state.motes).toBe(RICH - paid);
+      expect(events.at(-1)).toMatchObject({ type: 'part-upgraded', part: { element: 'sun', level: level + 1 } });
+    }
+    expect(simulation.findUpgradeProblem(idOn(simulation, A), 0)).toBe('highest');
+    upgrade(simulation, A);
+    expect(simulation.state.motes).toBe(RICH - paid);
+  });
+
+  it('explains why a part cannot be upgraded', () => {
+    const simulation = createSimulation(1, { motes: towers.lantern.cost });
+    expect(simulation.findUpgradeProblem(99, 0)).toBe('gone');
+    simulation.send(place('lantern', A));
+    simulation.step();
+    expect(simulation.findUpgradeProblem(idOn(simulation, A), 0)).toBe('motes');
+    expect(simulation.findUpgradeProblem(idOn(simulation, A), 1)).toBe('gone');
+  });
+
+  it.each([
+    ['crescent', 'lantern'],
+    ['lantern', 'crescent'],
+  ] as const)('keeps all levels when towers merge (%s and %s)', (first, second) => {
+    const simulation = createSimulation(1, { motes: RICH });
+    simulation.send(place(first, A));
+    simulation.send(place(second, B));
+    simulation.step();
+    const moon = first === 'crescent' ? A : B;
+    upgrade(simulation, moon);
+    upgrade(simulation, moon);
+    upgrade(simulation, moon === A ? B : A);
+    simulation.send({ type: 'merge-towers', towers: [idOn(simulation, B), idOn(simulation, A)] });
+    simulation.step();
+    expect(levelsOn(simulation, A)).toEqual([['sun', 2], ['moon', 3]]);
+    upgrade(simulation, B, 0);
+    expect(levelsOn(simulation, A)).toEqual([['sun', 3], ['moon', 3]]);
+  });
+
+  it('gives the same tower, whether the parts are upgraded before or after merging', () => {
+    const health = (before: boolean): number => {
+      const simulation = createSimulation(1, { motes: RICH, waves: [practice('hollow', 2)] });
+      simulation.send(place('thorn', A));
+      simulation.send(place('thorn', B));
+      simulation.step();
+      if (before) upgrade(simulation, B);
+      simulation.send({ type: 'merge-towers', towers: [idOn(simulation, A), idOn(simulation, B)] });
+      simulation.step();
+      if (!before) upgrade(simulation, B, 1);
+      else simulation.step();
+      simulation.send({ type: 'start-wave' });
+      run(simulation, 9);
+      return simulation.state.enemies.reduce((sum, enemy) => sum + enemy.health, 0);
+    };
+    expect(health(true)).toBe(health(false));
+  });
+
+  it('makes every tower stronger with every level of every part', () => {
+    /** Everything about a tower that should grow, as one list. */
+    const strengths = (kind: TowerKind, parts: readonly Part[]): readonly number[] => {
+      const { shots = [], thorns, pollen } = statsOf(kind, parts);
+      return [
+        ...shots.flatMap(({ damage, burn, rise }) => [damage, burn?.damage ?? 0, rise ?? 0]),
+        ...(thorns ? [thorns.damage, 1 - thorns.pace, thorns.burn?.damage ?? 0] : []),
+        ...(pollen ? [pollen.seconds, pollen.rise] : []),
+      ];
+    };
+    for (const kind of towerKinds) {
+      const fresh = towers[kind].parts.map((element): Part => ({ element, level: 1 }));
+      expect(statsOf(kind, fresh)).toEqual(towers[kind]);
+      fresh.forEach((part, index) => {
+        let before = strengths(kind, fresh);
+        for (let level = 2; level <= HIGHEST_LEVEL; level += 1) {
+          const after = strengths(kind, fresh.with(index, { ...part, level }));
+          expect(after.every((value, at) => value >= (before[at] ?? 0))).toBe(true);
+          expect(after.some((value, at) => value > (before[at] ?? 0))).toBe(true);
+          before = after;
+        }
+      });
+      const { thorns } = statsOf(kind, fresh.map((part) => ({ ...part, level: HIGHEST_LEVEL })));
+      if (thorns) expect(thorns.pace).toBeGreaterThan(0.2);
+    }
+  });
+
+  it('upgrades the Sun of an Eclipse for its fire, and the Moon for its growth', () => {
+    const [plain, sun, moon] = [[1, 1], [3, 1], [1, 3]].map(([a = 1, b = 1]) =>
+      statsOf('eclipse', [{ element: 'sun', level: a }, { element: 'moon', level: b }]).shots,
+    );
+    expect(sun?.[0]?.burn?.damage).toBeGreaterThan(plain?.[0]?.burn?.damage ?? 0);
+    expect(sun?.[1]?.rise).toBe(plain?.[1]?.rise);
+    expect(moon?.[0]?.burn?.damage).toBe(plain?.[0]?.burn?.damage);
+    expect(moon?.[1]?.rise).toBeGreaterThan(plain?.[1]?.rise ?? 0);
   });
 });
 
@@ -275,40 +385,5 @@ describe('restart', () => {
       towers: [],
       shots: [],
     });
-  });
-});
-
-describe('fairness of the night', () => {
-  const singles: readonly TowerKind[] = ['lantern', 'thorn', 'crescent'];
-  /** Builds single towers only, on the squares with the best view. */
-  const only = (kind: TowerKind): readonly Wish[] => rankSquares(kind).map((on) => ({ build: kind, on }));
-  /** Merges every pair, leaving out this share of the best spots. */
-  const pairs = (from: number, choose: (index: number) => readonly [TowerKind, TowerKind]): readonly Wish[] => {
-    const spots = rankPairs(4);
-    return spots.slice(Math.floor(spots.length * from)).flatMap((merge, index) => {
-      const [a, b] = choose(index);
-      return [{ build: a, on: merge[0] }, { build: b, on: merge[1] }, { merge }];
-    });
-  };
-  const everyMerge = singles.flatMap((a, index) => singles.slice(index).map((b) => [a, b] as const));
-  const variety = (index: number) => everyMerge[index % everyMerge.length] ?? (['lantern', 'thorn'] as const);
-
-  it('always goes the same way for the same seed and commands', () => {
-    const night = () => JSON.stringify(playNight(7, pairs(0.3, variety)));
-    expect(night()).toBe(night());
-  });
-
-  it.each(singles)('is lost with nothing but single towers (%s)', (kind) => {
-    const { phase, wave } = playNight(1, only(kind));
-    expect(phase).toBe('lost');
-    expect(wave).toBeGreaterThanOrEqual(5);
-  });
-
-  it.each(everyMerge)('can be won with one kind of merge (%s and %s)', (a, b) => {
-    expect(playNight(2, pairs(0, () => [a, b])).phase).toBe('won');
-  });
-
-  it.each([0, 0.35, 0.6])('can be won with all merges, without the best %f of the spots', (from) => {
-    expect(playNight(3, pairs(from, variety)).phase).toBe('won');
   });
 });

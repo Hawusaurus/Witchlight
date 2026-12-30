@@ -73,21 +73,21 @@ const data = {
     parts: ['sun', 'sun'],
     cost: 40,
     range: 5,
-    shots: [{ damage: 26, reload: 0.9, speed: 11, burn: { damage: 15, seconds: 2.5 }, splash: 1.5 }],
+    shots: [{ damage: 31, reload: 0.9, speed: 11, burn: { damage: 18, seconds: 2.5 }, splash: 1.5 }],
   },
   /** Vines that hardly let anything through. */
   'thorn-thicket': {
     parts: ['nature', 'nature'],
     cost: 40,
     range: 3.4,
-    thorns: { damage: 14, reload: 1.1, pace: 0.5 },
+    thorns: { damage: 11, reload: 1.1, pace: 0.54 },
   },
   /** Sees the furthest, and ends the night as the strongest of all. */
   'half-moon': {
     parts: ['moon', 'moon'],
     cost: 50,
     range: 7,
-    shots: [{ damage: 34, reload: 1, speed: 10, rise: 0.25 }],
+    shots: [{ damage: 36, reload: 1, speed: 10, rise: 0.25 }],
   },
   /** Everything it scratches keeps burning. */
   'burning-bramble': {
@@ -102,8 +102,8 @@ const data = {
     cost: 50,
     range: 5.5,
     shots: [
-      { damage: 30, reload: 0.9, speed: Infinity, burn: { damage: 16, seconds: 2.5 } },
-      { damage: 46, reload: 0.9, speed: Infinity, rise: 0.2 },
+      { damage: 36, reload: 0.9, speed: Infinity, burn: { damage: 20, seconds: 2.5 } },
+      { damage: 54, reload: 0.9, speed: Infinity, rise: 0.2 },
     ],
   },
   /** Its pollen puts enemies to sleep, longer with every wave. */

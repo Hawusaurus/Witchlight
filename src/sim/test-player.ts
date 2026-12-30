@@ -10,7 +10,9 @@ import type { SimulationState } from './state';
 export type Wish =
   | { readonly build: TowerKind; readonly on: number }
   /** Merges the towers on these two squares. */
-  | { readonly merge: readonly [number, number] };
+  | { readonly merge: readonly [number, number] }
+  /** Upgrades this part of the tower on a square. */
+  | { readonly upgrade: number; readonly part: number };
 
 const HOUR = 3600 / STEP_SECONDS;
 const path = createPath(gladeMap.path);
@@ -61,11 +63,14 @@ export function playNight(
       const problem =
         'build' in wish
           ? simulation.findPlacementProblem(wish.build, wish.on)
-          : simulation.findMergeProblem(pair?.[0] ?? -1, pair?.[1] ?? -1);
+          : 'upgrade' in wish
+            ? simulation.findUpgradeProblem(towerOn(wish.upgrade), wish.part)
+            : simulation.findMergeProblem(pair?.[0] ?? -1, pair?.[1] ?? -1);
       if (problem === 'motes') break;
       next += 1;
       if (problem) continue;
       if ('build' in wish) simulation.send({ type: 'place-tower', tower: wish.build, square: wish.on });
+      else if ('upgrade' in wish) simulation.send({ type: 'upgrade-part', tower: towerOn(wish.upgrade), part: wish.part });
       else if (pair) simulation.send({ type: 'merge-towers', towers: pair });
       break;
     }

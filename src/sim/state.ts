@@ -1,4 +1,5 @@
 import type { EnemyKind } from './data/enemies';
+import type { Part } from './data/levels';
 import type { TowerKind } from './data/towers';
 
 /** Something that moves. The previous spot is where it was one step earlier. */
@@ -28,6 +29,8 @@ export interface Enemy extends Mover {
 export interface Tower {
   readonly id: number;
   readonly kind: TowerKind;
+  /** What it is made of, in the order of its kind. */
+  readonly parts: readonly Part[];
   /** The building squares it stands on. */
   readonly squares: readonly number[];
   /** The middle of its squares. */
@@ -63,7 +66,7 @@ export interface SimulationState {
   /** What is left of the Witchlight. */
   readonly light: number;
   readonly fullLight: number;
-  /** Motes of light, which pay for towers and merging. */
+  /** Motes of light, which pay for towers, merging and upgrades. */
   readonly motes: number;
   readonly enemies: readonly Enemy[];
   readonly towers: readonly Tower[];
@@ -73,8 +76,10 @@ export interface SimulationState {
 /** The only way for players to change the game. */
 export type Command =
   | { readonly type: 'place-tower'; readonly tower: TowerKind; readonly square: number }
-  /** Turns two towers into one that stands on the squares of both. */
+  /** Turns two towers into one that stands on the squares of both. Their parts keep their levels. */
   | { readonly type: 'merge-towers'; readonly towers: readonly [number, number] }
+  /** Brings one part of a tower to its next level. `part` counts from 0. */
+  | { readonly type: 'upgrade-part'; readonly tower: number; readonly part: number }
   | { readonly type: 'start-wave' }
   | { readonly type: 'restart' };
 
@@ -84,10 +89,15 @@ export type PlacementProblem = 'kind' | 'taken' | 'motes' | 'over';
 /** Why two towers cannot merge. `apart`: they do not share an edge. `kind`: there is no such tower. */
 export type MergeProblem = 'apart' | 'kind' | 'motes' | 'over';
 
+/** Why a part cannot be upgraded. `gone`: there is no such tower or part. `highest`: it has no next level. */
+export type UpgradeProblem = 'gone' | 'highest' | 'motes' | 'over';
+
 /** Things that happen in a single step, for effects and sound. */
 export type GameEvent =
   | { readonly type: 'tower-placed'; readonly tower: Tower }
   | { readonly type: 'towers-merged'; readonly parts: readonly [Tower, Tower]; readonly tower: Tower }
+  /** The part already has its new level. */
+  | { readonly type: 'part-upgraded'; readonly tower: Tower; readonly part: Part }
   | { readonly type: 'tower-fired'; readonly tower: Tower; readonly shot: Shot }
   /** The enemies are the ones it hurt. */
   | { readonly type: 'shot-landed'; readonly shot: Shot; readonly enemies: readonly Enemy[] }

@@ -1,4 +1,5 @@
 export { enemies, type EnemyData, type EnemyKind } from './data/enemies';
+export { HIGHEST_LEVEL, type Part, statsOf, upgradeCostOf } from './data/levels';
 export { type Element, findMerge, type TowerData, type TowerKind, towerKinds, towers } from './data/towers';
 export { createFixedStepper, type FixedStepper } from './fixed-step';
 export { distanceBetween } from './geometry';
@@ -18,4 +19,5 @@ export type {
   Shot,
   SimulationState,
   Tower,
+  UpgradeProblem,
 } from './state';

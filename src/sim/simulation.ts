@@ -1,12 +1,23 @@
 import { enemies as enemyData, type EnemyKind } from './data/enemies';
-import { type BurnData, findMerge, type ShotData, type TowerKind, towers as towerData } from './data/towers';
+import { type Part, statsOf, upgradeCostOf } from './data/levels';
+import { type BurnData, findMerge, type ShotData, type TowerData, type TowerKind, towers as towerData } from './data/towers';
 import { gladeWaves, type Wave } from './data/waves';
 import { distanceBetween } from './geometry';
 import { type GameMap, gladeMap } from './maps/glade';
 import { createPath } from './path';
 import { createRandom } from './random';
 import { areNeighbours, listSquares, type Square } from './squares';
-import type { Command, Enemy, GameEvent, MergeProblem, PlacementProblem, Shot, SimulationState, Tower } from './state';
+import type {
+  Command,
+  Enemy,
+  GameEvent,
+  MergeProblem,
+  PlacementProblem,
+  Shot,
+  SimulationState,
+  Tower,
+  UpgradeProblem,
+} from './state';
 
 export const STEP_SECONDS = 1 / 30;
 
@@ -35,6 +46,8 @@ export interface Simulation {
   findPlacementProblem(tower: TowerKind, square: number): PlacementProblem | undefined;
   /** Why these towers cannot merge, or undefined if they can. */
   findMergeProblem(first: number, second: number): MergeProblem | undefined;
+  /** Why this part of a tower cannot get its next level, or undefined if it can. */
+  findUpgradeProblem(tower: number, part: number): UpgradeProblem | undefined;
   /** Moves the game forward by STEP_SECONDS. */
   step(): void;
 }
@@ -49,7 +62,9 @@ interface Walker extends Writable<Enemy> {
   /** Seconds until pollen works on it again. */
   awake: number;
 }
-interface Shooter extends Tower {
+interface Shooter extends Writable<Tower> {
+  /** What it can do with the levels of its parts. */
+  stats: TowerData;
   /** Seconds until it has finished growing. */
   growing: number;
   /** Seconds until it can shoot or strike again. */
@@ -122,13 +137,24 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     return state.motes < towerData[kind].cost ? 'motes' : undefined;
   }
 
+  function findUpgradeProblem(id: number, index: number): UpgradeProblem | undefined {
+    if (isOver()) return 'over';
+    const part = findTower(id)?.parts[index];
+    if (!part) return 'gone';
+    const cost = upgradeCostOf(part);
+    if (cost === undefined) return 'highest';
+    return state.motes < cost ? 'motes' : undefined;
+  }
+
   /** Lets a tower grow on these squares. */
-  function build(kind: TowerKind, on: readonly number[]): Shooter {
+  function build(kind: TowerKind, on: readonly number[], parts: readonly Part[]): Shooter {
     const spots = squares.filter(({ id }) => on.includes(id));
     const middle = (axis: 'x' | 'z'): number => spots.reduce((sum, spot) => sum + spot[axis], 0) / spots.length;
     const tower: Shooter = {
       id: nextId(),
       kind,
+      parts,
+      stats: statsOf(kind, parts),
       squares: spots.map(({ id }) => id),
       x: middle('x'),
       z: middle('z'),
@@ -147,8 +173,24 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     const kind = a && b && findMerge(a.kind, b.kind);
     if (!kind || findMergeProblem(first, second)) return;
     for (const part of [a, b]) shooters.splice(shooters.indexOf(part), 1);
-    const tower = build(kind, [...a.squares, ...b.squares]);
+    const order = towerData[kind].parts;
+    const parts = [a, b]
+      .sort((one, other) => (one.squares[0] ?? 0) - (other.squares[0] ?? 0))
+      .flatMap((tower) => tower.parts)
+      .sort((one, other) => order.indexOf(one.element) - order.indexOf(other.element));
+    const tower = build(kind, [...a.squares, ...b.squares], parts);
     onEvent?.({ type: 'towers-merged', parts: [a, b], tower });
+  }
+
+  function upgrade(id: number, index: number): void {
+    const tower = findTower(id);
+    const old = tower?.parts[index];
+    if (!tower || !old || findUpgradeProblem(id, index)) return;
+    const part: Part = { ...old, level: old.level + 1 };
+    state.motes -= upgradeCostOf(old) ?? 0;
+    tower.parts = tower.parts.with(index, part);
+    tower.stats = statsOf(tower.kind, tower.parts);
+    onEvent?.({ type: 'part-upgraded', tower, part });
   }
 
   function startWave(): void {
@@ -177,12 +219,15 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     switch (command.type) {
       case 'place-tower': {
         if (findPlacementProblem(command.tower, command.square)) return;
-        const tower = build(command.tower, [command.square]);
+        const parts = towerData[command.tower].parts.map((element): Part => ({ element, level: 1 }));
+        const tower = build(command.tower, [command.square], parts);
         onEvent?.({ type: 'tower-placed', tower });
         return;
       }
       case 'merge-towers':
         return merge(...command.towers);
+      case 'upgrade-part':
+        return upgrade(command.tower, command.part);
       case 'start-wave':
         return startWave();
       case 'restart':
@@ -242,7 +287,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     if (walker.sleeping > 0) return 0;
     let pace = 1;
     for (const tower of shooters) {
-      const { thorns, range } = towerData[tower.kind];
+      const { thorns, range } = tower.stats;
       if (thorns && tower.growing <= 0 && distanceBetween(walker, tower) <= range) pace = Math.min(pace, thorns.pace);
     }
     return pace;
@@ -315,8 +360,8 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       tower.growing = Math.max(0, tower.growing - STEP_SECONDS);
       tower.wait = Math.max(0, tower.wait - STEP_SECONDS);
       tower.pollenWait = Math.max(0, tower.pollenWait - STEP_SECONDS);
-      if (tower.growing > 0) continue;
-      const { range, shots: volley, thorns, pollen } = towerData[tower.kind];
+      const { range, shots: volley, thorns, pollen } = tower.stats;
+      if (tower.growing > 0 || (tower.wait > 0 && (!pollen || tower.pollenWait > 0))) continue;
       const inRange = walkers.filter((walker) => distanceBetween(walker, tower) <= range);
       if (pollen && tower.pollenWait <= 0) {
         const tired = inRange.filter(({ sleeping, awake }) => sleeping <= 0 && awake <= 0);
@@ -395,6 +440,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     send: (command) => void commands.push(command),
     findPlacementProblem,
     findMergeProblem,
+    findUpgradeProblem,
     step() {
       state.tick += 1;
       for (const command of commands.splice(0)) run(command);
