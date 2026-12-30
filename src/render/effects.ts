@@ -1,14 +1,8 @@
 import {
-  CustomBlending,
   Group,
-  InstancedInterleavedBuffer,
   Mesh,
   MeshBasicNodeMaterial,
-  type Node,
-  type NodeMaterial,
   type Object3D,
-  OneFactor,
-  OneMinusSrcAlphaFactor,
   PlaneGeometry,
   Sprite,
   SpriteNodeMaterial,
@@ -28,11 +22,9 @@ import {
   fract,
   fwidth,
   hash,
-  instancedBufferAttribute,
   mix,
   normalize,
   positionGeometry,
-  renderGroup,
   select,
   sin,
   smoothstep,
@@ -45,6 +37,11 @@ import {
   vec4,
 } from 'three/tsl';
 import { createRandom } from '../sim';
+import { createFlames, type Flame, FLAME_LAYERS } from './flames';
+import { createClock, createPool, crisp, lift, paint, type Place, type Point, type Pool, put, type Value } from './pool';
+import { createStrands, createThreads, passes, RUN, STRANDS, type Thread } from './thread';
+
+export type { Flame, Thread };
 
 /** A burning light in flight. */
 export interface Bolt {
@@ -67,6 +64,20 @@ export interface Effects {
   hurt(at: Vector3): void;
   /** A tower grows out of the ground here. */
   raise(at: Vector3): void;
+  /** Draws every fire that burns right now. Call once per frame, also when there are none. */
+  drawFlames(flames: readonly Flame[]): void;
+  /**
+   * Draws the thread of light between a tower and the mouse or a second tower, and the light that runs along bound
+   * ones. Call once per frame, also when there is none.
+   */
+  drawThread(thread: Thread | undefined): void;
+  /** Thorns shoot out of the ground under an enemy. `at` is its foot. */
+  strike(at: Vector3): void;
+  /**
+   * Two towers are bound, from light to light: the thread snaps tight, and light runs in from both ends and drops to
+   * the ground. It meets in the middle after 0.8 seconds, and all is over after 1.4.
+   */
+  bind(from: Vector3, to: Vector3): void;
 }
 
 /** How many of each part exist. When a pool is full, the newest part replaces the oldest. */
@@ -75,6 +86,9 @@ const BURSTS = 128;
 const SCRAPS = 512;
 const SPARKS = 1536;
 const BOLTS = 64;
+const FLAMES = 160;
+/** About how high above the ground the light of a tower burns. */
+const LIGHT_HEIGHT = 1.5;
 
 /** Thorns around the edge of a ring. */
 const THORNS = 17;
@@ -84,9 +98,6 @@ const TAIL = [0.85, 1.15] as const;
 /** Seconds the tail takes to burn out after its bolt is gone. */
 const TAIL_FADE = 0.09;
 
-type Value = Node<'float'>;
-type Point = Node<'vec2'>;
-type Place = Node<'vec3'>;
 type Rgb = readonly [number, number, number];
 
 /** Linear light, brighter than white where it has to glow. Matches the flame of the Witchlight. */
@@ -104,135 +115,16 @@ const light = {
   woundDeep: [0.075, 0.002, 0.04],
   earth: [0.12, 0.075, 0.055],
   leaf: [0.03, 0.2, 0.08],
+  thorn: [0.75, 0.3, 1.5],
+  thornPale: [1.6, 0.75, 1.1],
+  thornDeep: [0.12, 0.03, 0.2],
 } as const satisfies Record<string, Rgb>;
-
-/** The shaders' `time`, which can also be read outside of them to set start times. */
-interface Clock {
-  readonly time: Value;
-  read(): number;
-  /** How many pictures have been drawn with it. */
-  pictures(): number;
-}
-
-function createClock(): Clock {
-  // The renderer adds up real seconds, also while the window is hidden, so the
-  // distance to the system's clock never changes. Only its start is unknown.
-  let ahead = 0;
-  let pictures = 0;
-  const time = uniform(0)
-    .setGroup(renderGroup)
-    .onRenderUpdate((frame) => {
-      ahead = performance.now() / 1000 - frame.time;
-      pictures += 1;
-      return frame.time;
-    });
-  return { time, read: () => performance.now() / 1000 - ahead, pictures: () => pictures };
-}
-
-/** A fixed number of instances in one draw call. */
-interface Pool {
-  readonly data: Float32Array;
-  /** One of the four-number columns of the current instance, for the shader. */
-  column(index: number): Node<'vec4'>;
-  /** Makes room for an instance that ends at the given time and returns where its numbers start. */
-  claim(end: number): number;
-  /** Uses exactly this many instances, all of them rewritten, until it is called again. */
-  fill(count: number): void;
-  attach(object: Mesh | Sprite): void;
-  /** Hides the object when nothing in it is alive any more. */
-  rest(now: number): void;
-}
-
-function createPool(size: number, columns: number): Pool {
-  const stride = columns * 4;
-  const data = new Float32Array(size * stride);
-  const buffer = new InstancedInterleavedBuffer(data, stride);
-  // One range that grows until it is uploaded, so that nothing is allocated while playing.
-  const range = { start: 0, count: 0 };
-  let object: Mesh | Sprite | undefined;
-  let next = 0;
-  let busyUntil = -Infinity;
-
-  const touch = (start: number, count: number): void => {
-    if (buffer.updateRanges.length === 0) {
-      range.start = start;
-      range.count = count;
-      buffer.updateRanges.push(range);
-    } else {
-      const end = Math.max(range.start + range.count, start + count);
-      range.start = Math.min(range.start, start);
-      range.count = end - range.start;
-    }
-    buffer.needsUpdate = true;
-  };
-  const show = (count: number): void => {
-    if (!object) return;
-    object.visible = true;
-    // Three.js builds a new shader when the count changes between one and more, so it never goes below two.
-    object.count = Math.max(2, count);
-  };
-
-  return {
-    data,
-    column: (index) => instancedBufferAttribute<'vec4'>(buffer, 'vec4', stride, index * 4),
-    claim(end) {
-      const start = next * stride;
-      next = (next + 1) % size;
-      busyUntil = Math.max(busyUntil, end);
-      touch(start, stride);
-      show(object?.visible ? Math.max(object.count, start / stride + 1) : start / stride + 1);
-      return start;
-    },
-    fill(count) {
-      busyUntil = count > 0 ? Infinity : -Infinity;
-      if (count === 0) return;
-      data.fill(0, count * stride, Math.max(2, count) * stride);
-      touch(0, Math.max(2, count) * stride);
-      show(count);
-    },
-    attach(target) {
-      object = target;
-      object.count = 2;
-    },
-    rest(now) {
-      if (!object?.visible || now < busyUntil) return;
-      object.visible = false;
-      busyUntil = -Infinity;
-      next = 0;
-    },
-  };
-}
-
-function put(data: Float32Array, start: number, a: number, b: number, c: number, d: number): void {
-  data[start] = a;
-  data[start + 1] = b;
-  data[start + 2] = c;
-  data[start + 3] = d;
-}
-
-/** Painted shapes hide what is behind them, glows only add light, and both fit into one material. */
-function paint<T extends NodeMaterial>(material: T, color: Place, cover: Value): T {
-  material.transparent = true;
-  material.depthWrite = false;
-  material.fog = false;
-  // The colour already includes how much it covers.
-  material.blending = CustomBlending;
-  material.blendSrc = OneFactor;
-  material.blendDst = OneMinusSrcAlphaFactor;
-  material.colorNode = color;
-  material.opacityNode = cover;
-  return material;
-}
-
-/** Turns a distance into a crisp edge, one pixel wide. */
-const crisp = (edge: Value, pixel: Value): Value => edge.div(pixel).add(0.5).clamp(0, 1);
-
-/** Moves a point straight towards the camera, so that it looks the same but grass does not hide it. */
-const lift = (place: Place, distance: number): Place =>
-  place.add(normalize(cameraPosition.sub(place)).mul(distance));
 
 /** From 0 to 1, fast at first. */
 const rush = (t: Value): Value => t.oneMinus().pow(3).oneMinus();
+
+/** Hides what starts later. The clock can run a little ahead of the picture, and that must not hide anything. */
+const begun = (time: Value, start: Value): Value => step(start.sub(0.03), time);
 
 /** Rings that run outwards over the ground. */
 function createRings(pool: Pool, time: Value, noise: Texture): Mesh {
@@ -240,7 +132,7 @@ function createRings(pool: Pool, time: Value, noise: Texture): Mesh {
   const [radius, life, seed, jag] = [form.x, form.y, form.z, form.w];
   const age = time.sub(origin.w).max(0);
   const t = age.div(life.max(0.001)).toVertexStage();
-  const alive = step(age, life);
+  const alive = step(age, life).mul(begun(time, origin.w));
 
   const at = positionGeometry.xz.mul(1.1).toVertexStage();
   const r = at.length().toVar();
@@ -306,7 +198,7 @@ function createBursts(pool: Pool, time: Value, noise: Texture): Sprite {
   const swirl = core.w;
   const age = time.sub(origin.w).max(0);
   const t = age.div(life.max(0.001)).toVertexStage();
-  const alive = step(age, life);
+  const alive = step(age, life).mul(begun(time, origin.w));
   const isColumn = spikes.lessThan(0.5);
 
   const at = uv().sub(0.5).mul(2).toVar();
@@ -526,7 +418,7 @@ function drag(point: Vector3, leader: Vector3, rope: number): void {
   if (distance > rope) point.lerp(leader, 1 - rope / distance);
 }
 
-/** Everything that flashes and flies in a fight, in five draw calls. */
+/** Everything that flashes and flies in a fight, in seven draw calls. */
 export function createEffects(noise: Texture, witchlight: Vector3): Effects {
   const clock = createClock();
   const { time } = clock;
@@ -535,7 +427,9 @@ export function createEffects(noise: Texture, witchlight: Vector3): Effects {
   const scraps = createPool(SCRAPS, 4);
   const sparks = createPool(SPARKS, 4);
   const comets = createPool(BOLTS, 3);
-  const pools = [rings, bursts, scraps, sparks, comets];
+  const flames = createPool(FLAMES * FLAME_LAYERS, 2);
+  const strands = createPool(STRANDS, 4);
+  const pools = [rings, bursts, scraps, sparks, comets, flames, strands];
 
   const object = new Group();
   object.name = 'Effects';
@@ -546,6 +440,8 @@ export function createEffects(noise: Texture, witchlight: Vector3): Effects {
     createScraps(scraps, time, noise),
     createSparks(sparks, time, witchlight),
     createComets(comets, time, noise),
+    createFlames(flames, time, noise),
+    createStrands(strands, time, noise),
   ];
   parts.forEach((part, index) => {
     part.frustumCulled = false;
@@ -553,13 +449,15 @@ export function createEffects(noise: Texture, witchlight: Vector3): Effects {
     object.add(part);
   });
 
+  const threads = createThreads(strands, clock);
   const random = createRandom(4242);
+  const spot = new Vector3();
   const between = (from: number, to: number): number => from + random.next() * (to - from);
   // Half numbers stay in the same whole number when the shader's rounding is a little off.
   const seed = (): number => random.int(1, 900) + 0.5;
 
-  const ring = (at: Vector3, up: number, radius: number, life: number, width: number, jag: number, rim: Rgb, body: Rgb, cover: number): void => {
-    const start = clock.read();
+  const ring = (at: Vector3, up: number, radius: number, life: number, width: number, jag: number, rim: Rgb, body: Rgb, cover: number, delay = 0): void => {
+    const start = clock.read() + delay;
     const i = rings.claim(start + life);
     put(rings.data, i, at.x, at.y + up + 0.05, at.z, start);
     put(rings.data, i + 4, radius, life, seed(), jag);
@@ -567,8 +465,8 @@ export function createEffects(noise: Texture, witchlight: Vector3): Effects {
     put(rings.data, i + 12, body[0], body[1], body[2], cover);
   };
   /** With no spikes it is a column of light. */
-  const burst = (at: Vector3, up: number, size: number, life: number, spikes: number, swirl: number, edge: number, rim: Rgb, core: Rgb): void => {
-    const start = clock.read();
+  const burst = (at: Vector3, up: number, size: number, life: number, spikes: number, swirl: number, edge: number, rim: Rgb, core: Rgb, delay = 0): void => {
+    const start = clock.read() + delay;
     const i = bursts.claim(start + life);
     put(bursts.data, i, at.x, at.y + up, at.z, start);
     put(bursts.data, i + 4, size, life, seed(), spikes);
@@ -762,6 +660,79 @@ export function createEffects(noise: Texture, witchlight: Vector3): Effects {
         scrap(
           at.x + x * 0.6, at.y + 0.1, at.z + z * 0.6, x * out, between(4, 8), z * out,
           between(0.6, 0.9), between(0.24, 0.42), -17, 0, n % 3 === 0 ? light.leaf : light.earth,
+        );
+      }
+    },
+
+    drawFlames(burning) {
+      const count = Math.min(FLAMES, burning.length);
+      for (let n = 0; n < count * FLAME_LAYERS; n += 1) {
+        const flame = burning[n % count];
+        if (!flame) break;
+        put(flames.data, n * 8, flame.x, flame.y, flame.z, flame.id);
+        put(flames.data, n * 8 + 4, flame.size, flame.strength, Math.floor(n / count), 0);
+      }
+      flames.fill(count * FLAME_LAYERS);
+    },
+
+    drawThread: threads.draw,
+
+    strike(at) {
+      ring(at, 0, 1.5, 0.34, 0.34, 0.36, light.thornPale, light.thornDeep, 0.55);
+      // In front of the enemy, where its body does not hide the scratch.
+      spot.set(at.x + between(-0.2, 0.2), at.y + 0.45, at.z + 0.85);
+      burst(spot, 0, 0.68, 0.2, 4, 0.22, 0.1, light.thorn, light.thornPale);
+      for (let n = 0; n < 3; n += 1) {
+        const x = (n - 1) * 0.45 + between(-0.15, 0.15);
+        spark(at.x + x, at.y + 0.1, at.z + 0.7, x * 2, between(9, 14), 0.5, between(0.24, 0.34), between(0.13, 0.19), 0.09, -20, 0, light.thorn);
+      }
+      for (let n = 0; n < 5; n += 1) {
+        const angle = ((n + between(0, 0.9)) / 5) * Math.PI * 2;
+        const out = between(1.5, 3);
+        const x = Math.cos(angle);
+        const z = Math.sin(angle);
+        scrap(
+          at.x + x * 0.55, at.y + 0.1, at.z + z * 0.55, x * out, between(4, 7), z * out,
+          between(0.45, 0.65), between(0.16, 0.3), -19, 0, light.earth,
+        );
+      }
+    },
+
+    bind(from, to) {
+      threads.bind(from, to);
+      const length = from.distanceTo(to);
+      const ground = Math.min(from.y, to.y) - LIGHT_HEIGHT;
+      burst(from, 0, 0.8, 0.25, 7, 0.1, 0.07, light.warm, light.mintPale);
+      burst(to, 0, 0.8, 0.25, 7, 0.1, 0.07, light.warm, light.mintPale);
+      // Behind the running light, the thread falls to the ground in drops.
+      const drops = Math.ceil(length * 5);
+      for (let n = 0; n < drops; n += 1) {
+        const s = (n + between(0.1, 0.9)) / drops;
+        const pace = ((s < 0.5 ? 1 : -1) * between(0.5, 2.5)) / length;
+        spot.lerpVectors(from, to, s);
+        spark(
+          spot.x, spot.y, spot.z, (to.x - from.x) * pace + between(-0.5, 0.5), between(-1, 1), (to.z - from.z) * pace + between(-0.5, 0.5),
+          between(0.42, 0.52), between(0.17, 0.3), 0.08, -17, 0, n % 4 === 0 ? light.thorn : light.warm, passes(s) + 0.02,
+        );
+      }
+      const splashes = Math.ceil(length / 1.1);
+      for (let n = 0; n < splashes; n += 1) {
+        const s = (n + 0.5) / splashes;
+        spot.lerpVectors(from, to, s).y = ground;
+        ring(spot, 0, 0.95, 0.4, 0.4, 0.15, light.mintPale, light.mintDeep, 0, passes(s) + 0.36);
+      }
+      // Both lights meet in the middle.
+      spot.addVectors(from, to).multiplyScalar(0.5);
+      burst(spot, 0, 1.35, 0.32, 11, 0.08, 0.05, light.mintPale, light.warm, RUN);
+      ring(spot, -LIGHT_HEIGHT, 2.6, 0.6, 0.3, 0.12, light.mintPale, light.mintDeep, 0, RUN);
+      for (let n = 0; n < 12; n += 1) {
+        const angle = ((n + between(0, 0.8)) / 12) * Math.PI * 2;
+        const pace = between(4, 9);
+        const x = Math.cos(angle);
+        const z = Math.sin(angle);
+        spark(
+          spot.x + x * 0.7, spot.y, spot.z + z * 0.7, x * pace, between(0, 7), z * pace,
+          between(0.4, 0.65), between(0.11, 0.18), 0.06, -10, 0, n % 3 === 0 ? light.thorn : light.mint, RUN,
         );
       }
     },
