@@ -3,6 +3,8 @@
 Every figure is put together from small hand-drawn grids (head, hat, body, feet, tail).
 Each part gets its own soft outline, and a pose is just another set of offsets and grids.
 """
+from typing import Callable, NamedTuple
+
 from PIL import Image
 from pix import Sprite
 from style import rgba
@@ -88,8 +90,9 @@ EYE = ["wK", "KK", "KK"]
 BLINK = ["..", "..", "KK"]
 
 # --------------------------------------------------------------------------
-# Fox witch
+# Heroes: any animal in any outfit
 # --------------------------------------------------------------------------
+# The animals. Bare fur in an outfit is written with these letters: f fur, a lit, d dark, e belly, v its shade.
 FOX_HEAD = [
     "..3333333333..",
     ".333333333333.",
@@ -113,29 +116,6 @@ FOX_EAR = [
     ".333X333",
     "..333333",
 ]
-HAT = [
-    "............PPPP....",
-    "..........PPPPPPP...",
-    ".........PPPPP.PP...",
-    "........PPPPP...P...",
-    "........PPPPPP......",
-    ".......PPPPPPP......",
-    ".......PPPPPPPP.....",
-    "......PPPPPPPPP.....",
-    "......gGGYGGGGgg....",
-    "..PPPPPPPPPPPPPPPP..",
-    "PPPPPPPPPPPPPPPPPPPP",
-    ".PPPPPPPPPPPPPPPPPP.",
-]
-DRESS = [
-    "...PPPPPP...",
-    "..PPPPPPPP..",
-    "..PPPPPPPP..",
-    ".PPPPPPPPPP.",
-    ".PPPPPPPPPP.",
-    "PPPPPPPPPPPP",
-    "LLLLLLLLLLLL",
-]
 FOX_TAIL = [
     "....www..",
     "...wwwww.",
@@ -147,74 +127,6 @@ FOX_TAIL = [
     "3333333..",
     "33333....",
 ]
-STAR = [
-    "..Y..",
-    "GYYYG",
-    ".GYG.",
-    ".G.G.",
-]
-BIG_STAR = [
-    "...Y...",
-    "..YwY..",
-    "GYYwYYG",
-    ".GYYYG.",
-    ".GYGYG.",
-    ".G...G.",
-]
-HAPPY = [".K.", "K.K"]
-BOOT = ["CCC", "BBB"]
-
-
-def fox(up=0, foot=(0, 0), tail=0, tip=0, eye=EYE, cast=None, lean=0):
-    f = Figure(34, 40) if cast is None else Figure(42, 42)
-    c, y = (16, 26 - up) if cast is None else (22, 28 - up)
-    ground = 35 if cast is None else 37
-    f.part(round_off(FOX_TAIL, '3', '4', '2'), c + 5 + max(0, tail), y - 2 - tail, '1')
-    for k, x in enumerate((c - 4, c + 1)):
-        f.part(BOOT, x, ground - foot[k], 'A')
-    f.part(round_off(DRESS, 'P', 'l', 'p'), c - 6, y + 1, 'q')
-    f.dots(["GG", "gg"], c - 1, y + 3)
-    # arm on the far side
-    f.part(["lP", "PP", "Pp", "33"], c + 5, y + 3, 'q')
-    # wand in the near hand
-    if cast is None:
-        f.part(["D..", ".D.", ".D.", "..D"], c - 11, y - 1 + 1, 'A')
-        f.part(STAR, c - 14, y - 4, 'C')
-        f.part(["Pl", "PP", "PP", "33"], c - 7, y + 3, 'q')
-    # head and ears sit under the hat
-    hx, hy = c - 7 + lean, y - 10
-    ear = round_off(FOX_EAR, '3', '4', '2')
-    f.part(ear, hx - 4, hy - 7 + (tip == 1), '1')
-    f.part(flip(FOX_EAR), hx + 10, hy - 7 + (tip == -1), '1')
-    f.part(round_off(FOX_HEAD, '3', '4', '3'), hx, hy, '1')
-    if eye is HAPPY:
-        f.dots(eye, hx + 2, hy + 5)
-        f.dots(eye, hx + 9, hy + 5)
-    else:
-        f.dots(eye, hx + 3, hy + 4)
-        f.dots(eye, hx + 9, hy + 4)
-    f.dots(["XX"], hx + 1, hy + 8)
-    f.dots(["XX"], hx + 11, hy + 8)
-    hat = HAT if tip >= 0 else HAT[:1] + HAT[1:]
-    f.part(round_off(hat, 'P', 'l', 'p'), hx - 3, hy - 10, 'q')
-    if cast is not None:
-        f.part(["33...", "PP...", "PPP..", ".PPPl", "..PPP"] if cast == 0 else
-               ["33...", "33...", "PP...", "PPP..", ".PPP.", "..PPl", "..PPP"], c - 11, y - 2 * cast, 'q')
-        f.part(["D", "D", "D", "C"], c - 11, y - 4 - 2 * cast, 'A')
-        if cast == 0:
-            f.part(STAR, c - 13, y - 8, 'C')
-            f.dots(["Y"], c - 15, y - 9)
-            f.dots(["Y"], c - 8, y - 9)
-        else:
-            f.part(BIG_STAR, c - 14, y - 12, 'C')
-            for x, yy in ((c - 19, y - 9), (c - 14, y - 17), (c - 17, y - 2)):
-                f.dots([".Y.", "YwY", ".Y."], x, yy)
-    return f.im
-
-
-# --------------------------------------------------------------------------
-# Bear druid
-# --------------------------------------------------------------------------
 BEAR_HEAD = [
     "....CCCCCCCCCC....",
     "..CCCCCCCCCCCCCC..",
@@ -238,62 +150,6 @@ BEAR_EAR = [
     "CCXXXCC",
     ".CCCCC.",
 ]
-CROWN = [
-    "..II...II..II...II..",
-    "IIJJ.IIJJxIIJJ.IIJJ.",
-    ".JJJjJJjxYxJJjjJJJj.",
-    "...jj..jjxjj..jjj...",
-]
-BEAR_BODY = [
-    "....JJJJJJJJJJ....",
-    "..JJJJJJJJJJJJJJ..",
-    ".JJJJJJJJJJJJJJJJ.",
-    "JJJJJJJFFFFJJJJJJJ",
-    "JJJJJFFFFFFFFJJJJJ",
-    "JJJJFFFFFFFFFFJJJJ",
-    "JJJJFFFFFFFFFFJJJJ",
-    "JJJJFFFFFFFFFEJJJJ",
-    "JJJJCFFFFFFFECJJJJ",
-    ".JJ.CCEEEEEECC.JJ.",
-]
-SPROUT = [
-    ".II...II.",
-    "IIJJ.IJJJ",
-    ".JJJjJJj.",
-    "...jjj...",
-    "....j....",
-]
-
-
-def bear(up=0, foot=(0, 0), sway=0, eye=("wK", "KK", "KK"), ear=0):
-    f = Figure(38, 38)
-    c = 17
-    y = 24 - up
-    for k, x in enumerate((c - 6, c + 2)):
-        f.part(["CCCC", "CCCC", "BBBB"], x, 32 - foot[k], 'A')
-    f.part(round_off(BEAR_BODY, 'J', 'I', 'j'), c - 9, y - 1, 'h')
-    f.dots(["GG"], c - 1, y)
-    # staff with a sprout
-    f.part(["DC"] * 17, c + 12, 18 - (up > 0), 'A')
-    f.part(SPROUT, c + 9 + sway, 13 - (up > 0), 'h')
-    f.part(["JJJ.", "IJJJ", ".JJJ", ".DCC", ".CCB"], c + 8, y + 1, 'h')
-    f.part([".JJJ", "IJJJ", "JJJ.", "DCC.", "CCB."], c - 12, y + 1 + (foot[0] > 0), 'h')
-    hx, hy = c - 9, y - 12
-    f.part(round_off(BEAR_EAR, 'C', 'D', 'C'), hx - 2, hy - 6 + ear, 'A')
-    f.part(flip(BEAR_EAR), hx + 13, hy - 6 + ear, 'A')
-    f.part(round_off(BEAR_HEAD, 'C', 'D', 'B'), hx, hy, 'A')
-    f.dots(eye, hx + 3, hy + 5)
-    f.dots(eye, hx + 13, hy + 5)
-    f.dots(["KK"], hx + 8, hy + 8)
-    f.dots(["XX"], hx + 2, hy + 9)
-    f.dots(["XX"], hx + 14, hy + 9)
-    f.part(CROWN, hx - 1, hy - 2, 'h')
-    return f.im
-
-
-# --------------------------------------------------------------------------
-# Otter hunter
-# --------------------------------------------------------------------------
 OTTER_HEAD = [
     "....77777777....",
     "..777777777777..",
@@ -307,6 +163,67 @@ OTTER_HEAD = [
     "wwwwwwwwwwwwwwww",
     ".wwwwwwwwwwwwww.",
     "...wwwwwwwwww...",
+]
+OTTER_TAIL = [
+    "......77",
+    ".....777",
+    "....7777",
+    "...77777",
+    "7777777.",
+    "777777..",
+    "77777...",
+]
+
+
+class Animal(NamedTuple):
+    """Places on the head count from its top left corner. Those on the right side are the same, mirrored."""
+    build: str          # 'slim' or 'broad': the cut of the clothes that fits
+    line: str           # outline of the fur
+    fur: dict
+    head: list
+    chin: int           # how many rows of the head are above the collar
+    eye: tuple
+    cheek: tuple
+    ear: tuple          # x, y, then the left and the right one
+    twitchy: bool       # the ears move
+    foot: list
+    tail: tuple = ()    # x and y from the collar, how far it swings to the side, then the grid
+
+    @property
+    def reach(self):
+        """How much further out the hands of a broad animal are."""
+        return 0 if self.build == 'slim' else 4
+
+
+RACES = {
+    'fox': Animal(
+        build='slim', line='1', fur={'f': '3', 'a': '4', 'd': '2', 'e': 'w', 'v': 'c'},
+        head=round_off(FOX_HEAD, '3', '4', '3'), chin=10, eye=(3, 4), cheek=(1, 8),
+        ear=(-4, -7, round_off(FOX_EAR, '3', '4', '2'), flip(FOX_EAR)), twitchy=True,
+        foot=["CCC", "BBB"], tail=(5, -2, 1, FOX_TAIL)),
+    'bear': Animal(
+        build='broad', line='A', fur={'f': 'C', 'a': 'D', 'd': 'B', 'e': 'F', 'v': 'E'},
+        head=round_off(BEAR_HEAD, 'C', 'D', 'B'), chin=12, eye=(3, 5), cheek=(2, 9),
+        ear=(-2, -6, round_off(BEAR_EAR, 'C', 'D', 'C'), flip(BEAR_EAR)), twitchy=False,
+        foot=["CCCC", "CCCC", "BBBB"]),
+    'otter': Animal(
+        build='slim', line='A', fur={'f': '7', 'a': '8', 'd': '6', 'e': '0', 'v': '9'},
+        head=round_off(OTTER_HEAD, '7', '8', '7'), chin=10, eye=(3, 4), cheek=(1, 9),
+        ear=(-2, 0, [".77.", "7887", "7XX7", ".77."], [".77.", "7777", "7XX7", ".77."]), twitchy=False,
+        foot=["777", "666"], tail=(4, 1, 0, OTTER_TAIL)),
+}
+
+# The hats. Each function draws one on a head of the width `w`, with its lowest row at `y`.
+CONE = [
+    "............PPPP....",
+    "..........PPPPPPP...",
+    ".........PPPPP.PP...",
+    "........PPPPP...P...",
+    "........PPPPPP......",
+    ".......PPPPPPP......",
+    ".......PPPPPPPP.....",
+    "......PPPPPPPPP.....",
+    "......gGGYGGGGgg....",
 ]
 CAP = [
     "........JJJJ....",
@@ -326,24 +243,159 @@ FEATHER = [
     "xXx...",
     "x.....",
 ]
-OTTER_BODY = [
-    "..JJJJJJ..",
-    ".JJ0000JJ.",
-    ".J000000J.",
-    "7700000077",
-    "7700000077",
-    "BBBBBBBBBB",
-    "7700000077",
-    ".77000077.",
+CROWNS = {              # for the width of a head
+    14: [
+        "..II.II..II.II..",
+        "IIJJIJJxIIJJIIJ.",
+        ".JJJJjxYxJJjJJj.",
+        "..jj.jjxjj..jj..",
+    ],
+    16: [
+        "..II..II..II..II..",
+        "IIJJIIJJxIIJJ.IIJ.",
+        ".JJJJJjxYxJJjJJJj.",
+        "..jj..jjxjj..jj...",
+    ],
+    18: [
+        "..II...II..II...II..",
+        "IIJJ.IIJJxIIJJ.IIJJ.",
+        ".JJJjJJjxYxJJjjJJJj.",
+        "...jj..jjxjj..jjj...",
+    ],
+}
+
+
+def witch_hat(h, w, y):
+    """The brim grows with the head, the cone does not."""
+    side = '.' * (w > 16)
+    brim = ['..PPPPPPPPPPPPPPPP..', 'PPPPPPPPPPPPPPPPPPPP', '.PPPPPPPPPPPPPPPPPP.']
+    if side:
+        brim = [r[:10] + 'PP' + r[10:] for r in brim]
+    h.on_head(-10 - len(side), y - 11, round_off([side + r + side for r in CONE] + brim, 'P', 'l', 'p'), 'q')
+
+
+def cap(h, w, y):
+    """There are caps for foxes and for otters. The bear has to squeeze into one of an otter."""
+    small = w < 16
+    rows = [r[:5] + r[7:] for r in CAP] if small else CAP
+    h.on_head(1 if small else 3, y - 10 - small + max(0, h.pose.tip), FEATHER, '1')
+    h.on_head(-len(rows[0]) // 2, y - 6, round_off(rows, 'J', 'I', 'j'), 'h')
+
+
+def crown(h, w, y):
+    h.on_head(-1 - w // 2, y - 3, CROWNS[w], 'h')
+
+
+# The clothes, in two cuts.
+CLOTHES = {
+    ('witch', 'slim'): round_off([
+        "...PPPPPP...",
+        "..PPPPPPPP..",
+        "..PPPGGPPP..",
+        ".PPPPggPPPP.",
+        ".PPPPPPPPPP.",
+        "PPPPPPPPPPPP",
+        "LLLLLLLLLLLL",
+    ], 'P', 'l', 'p'),
+    ('witch', 'broad'): round_off([
+        "....PPPPPPPPPP....",
+        "..PPPPPPPPPPPPPP..",
+        ".PPPPPPPPPPPPPPPP.",
+        ".PPPPPPPGGPPPPPPP.",
+        "PPPPPPPPggPPPPPPPP",
+        "PPPPPPPPPPPPPPPPPP",
+        "PPPPPPPPPPPPPPPPPP",
+        "PPPPPPPPPPPPPPPPPP",
+        "LLLLLLLLLLLLLLLLLL",
+    ], 'P', 'l', 'p'),
+    ('hunter', 'slim'): [
+        "..IJJJJJ..",
+        ".IJeeeeJj.",
+        ".IJJeeJJj.",
+        "IJJJeeJJJj",
+        "IJJJJJJJJj",
+        "BBBBGGBBBB",
+        "IJJJJJJJJj",
+        ".fffeeeff.",
+    ],
+    ('hunter', 'broad'): [
+        "....IIJJJJJJJJ....",
+        "..IJJJeeeeeeJJJj..",
+        ".IJJJJeeeeeeJJJJj.",
+        "IJJJJJJeeeeJJJJJJj",
+        "IJJJJJJJeeJJJJJJJj",
+        "IJJJJJJJJJJJJJJJJj",
+        "BBBBBBBBGGBBBBBBBB",
+        "AAAAAAAAggAAAAAAAA",
+        "IJJJJJJJJJJJJJJJJj",
+        ".fffveeeeeeeevffd.",
+    ],
+    ('druid', 'slim'): round_off([
+        "...JJJJJJ...",
+        "..JJJGGJJJ..",
+        ".JJJeeeeJJJ.",
+        ".JJeeeeeeJJ.",
+        "JJJeeeeeeJJJ",
+        "JJJeeeeeeJJJ",
+        "JJJveeeevJJJ",
+        ".JJ.vvvv.JJ.",
+    ], 'J', 'I', 'j'),
+    ('druid', 'broad'): round_off([
+        "....JJJJJJJJJJ....",
+        "..JJJJJJGGJJJJJJ..",
+        ".JJJJJJJJJJJJJJJJ.",
+        "JJJJJJJeeeeJJJJJJJ",
+        "JJJJJeeeeeeeeJJJJJ",
+        "JJJJeeeeeeeeeeJJJJ",
+        "JJJJeeeeeeeeeeJJJJ",
+        "JJJJeeeeeeeeevJJJJ",
+        "JJJJfeeeeeeevfJJJJ",
+        ".JJ.ffvvvvvvff.JJ.",
+    ], 'J', 'I', 'j'),
+}
+# Arms at rest, left and right: x and y from the collar, then the grid.
+ARMS = {
+    ('witch', 'slim'): ((-7, 3, ["Pl", "PP", "PP", "ff"]), (5, 3, ["lP", "PP", "Pp", "ff"])),
+    ('witch', 'broad'): ((-12, 1, [".PPP", "lPPP", "PPP.", "aff.", "ffd."]), (8, 1, ["PPP.", "lPPP", ".PPP", ".aff", ".ffd"])),
+    ('hunter', 'slim'): ((-8, 3, [".JJ", "fff", "ff."]), (4, 3, ["JJ", "ff", "fd"])),
+    ('hunter', 'broad'): ((-12, 1, [".JJJ", "IJJJ", "fff.", "aff.", "ffd."]), (8, 1, ["JJJ.", "IJJJ", ".fff", ".aff", ".ffd"])),
+    ('druid', 'slim'): ((-7, 3, ["JI", "JJ", "JJ", "ff"]), (5, 3, ["JJ....", "IJJJ..", ".JJJff", "....fd"])),
+    ('druid', 'broad'): ((-12, 1, [".JJJ", "IJJJ", "JJJ.", "aff.", "ffd."]), (8, 1, ["JJJ.", "IJJJ", ".JJJ", ".aff", ".ffd"])),
+}
+# The arm with the tool while casting. The witch and the druid raise it between the two pictures of a spell.
+CASTING = {
+    ('witch', 'slim'): (
+        (-11, 0, ["ff...", "PP...", "PPP..", ".PPPl", "..PPP"]),
+        (-11, -2, ["ff...", "ff...", "PP...", "PPP..", ".PPP.", "..PPl", "..PPP"])),
+    ('witch', 'broad'): (
+        (-15, 0, ["aff...", "PPP...", "PPPP..", ".PPPPl", "..PPPP", "...PPP"]),
+        (-15, -2, ["aff...", "fff...", "PPP...", "PPPP..", ".PPPP.", "..PPPl", "..PPPP", "...PPP"])),
+    ('hunter', 'slim'): (
+        (-10, 2, [".ff......", "fffffffIJ", "fffffffJj"]),) * 2,
+    ('hunter', 'broad'): (
+        (-14, 2, [".fff...IJJ..", "afffffffJJJJ", "fffffffdJJJj"]),) * 2,
+    ('druid', 'slim'): (
+        (5, 0, [".....ff", "...JJff", ".JJJJ..", "IJJJ...", "JJ....."]),
+        (5, -3, [".......ff", ".......ff", ".....JJJJ", "...JJJJ..", ".JJJJJ...", "IJJJ.....", "JJ......."])),
+    ('druid', 'broad'): (
+        (8, -1, ["...aff", "..JJff", "JJJJJ.", "IJJJ..", ".JJ..."]),
+        (8, -4, [".....aff", ".....fff", "...JJJJJ", ".JJJJJ..", "JJJJ....", "IJJJ....", ".JJ....."])),
+}
+
+# What they hold.
+STAR = [
+    "..Y..",
+    "GYYYG",
+    ".GYG.",
+    ".G.G.",
 ]
-OTTER_TAIL = [
-    "......77",
-    ".....777",
-    "....7777",
-    "...77777",
-    "7777777.",
-    "777777..",
-    "77777...",
+BIG_STAR = [
+    "...Y...",
+    "..YwY..",
+    "GYYwYYG",
+    ".GYYYG.",
+    ".GYGYG.",
+    ".G...G.",
 ]
 BOW = [
     "..CD",
@@ -357,29 +409,334 @@ BOW = [
     ".CD.",
     "..CD",
 ]
+LEVEL_BOW = [           # aims to the left
+    "...DC",
+    "..DC.",
+    ".DC..",
+    ".DC..",
+    "DC...",
+    "DB...",
+    "DB...",
+    "DB...",
+    "DC...",
+    ".DC..",
+    ".DC..",
+    "..DC.",
+    "...DC",
+]
+LIFTED_BOW = [          # aims to the top left
+    ".......DDDCC",
+    ".....DDCCC..",
+    "...DDC......",
+    "...DC.......",
+    "..DC........",
+    ".DC.........",
+    ".DC.........",
+    "DC..........",
+    "DC..........",
+    "DC..........",
+    "CC..........",
+    "C...........",
+]
+ARROWHEAD = [
+    "YYYYG",
+    "YwYG.",
+    "YYG..",
+    "YG...",
+    "G....",
+]
+SPROUT = [
+    ".II...II.",
+    "IIJJ.IJJJ",
+    ".JJJjJJj.",
+    "...jjj...",
+    "....j....",
+]
+BUD = [
+    "..X..",
+    ".XXx.",
+    ".XXx.",
+    "IxxxJ",
+    "JIxJj",
+    ".JJj.",
+]
+BLOSSOM = [
+    "....XXX....",
+    "...XXXXX...",
+    ".XXxXXXxXX.",
+    "XXXXxYxXXXX",
+    "XXXXYwYXXXx",
+    ".XXxYYYxXx.",
+    "..xXXxXXx..",
+    "..XXX.XXx..",
+    "...x...x...",
+]
+LEAVES = [
+    "II.......II",
+    "IJJJ...JJJJ",
+    ".JJJjJjJJj.",
+    "...jjjjj...",
+]
+HAPPY = [".K.", "K.K"]
+SPARK = [".Y.", "YwY", ".Y."]
 
 
-def otter(up=0, foot=(0, 0), tail=0, flutter=0, eye=EYE):
-    f = Figure(34, 38)
-    c = 16
-    y = 24 - up
-    f.part(round_off(OTTER_TAIL, '7', '8', '6'), c + 4, y + 1 - tail, 'A')
-    for k, x in enumerate((c - 4, c + 1)):
-        f.part(["777", "666"], x, 33 - foot[k], 'A')
-    f.part(OTTER_BODY, c - 5, y + 1, 'A')
-    f.part(["JJ", "77", "76"], c + 4, y + 3, 'A')
-    f.part(BOW, c - 12, y - 1, 'A')
-    f.part([".JJ", "777", "77."], c - 8, y + 3, 'A')
-    hx, hy = c - 8, y - 10
-    f.part([".77.", "7887", "7XX7", ".77."], hx - 2, hy, 'A')
-    f.part([".77.", "7777", "7XX7", ".77."], hx + 14, hy, 'A')
-    f.part(round_off(OTTER_HEAD, '7', '8', '7'), hx, hy, 'A')
-    f.dots(eye, hx + 3, hy + 4)
-    f.dots(eye, hx + 11, hy + 4)
-    f.dots(["XX"], hx + 1, hy + 9)
-    f.dots(["XX"], hx + 13, hy + 9)
-    f.part(FEATHER, hx + 11, hy - 10 + flutter, '1')
-    f.part(round_off(CAP, 'J', 'I', 'j'), hx, hy - 6, 'h')
+class Pose(NamedTuple):
+    up: int = 0             # how high the body bounces
+    foot: tuple = (0, 0)    # how high each foot is lifted
+    wag: int = 0            # tail, or the leaves of the staff
+    tip: int = 0            # ears and feather
+    spell: int = -1         # which picture of the spell, or -1 at rest
+
+
+def wand(h, spell):
+    x = -11 - h.animal.reach
+    if spell < 0:
+        h.part(x, 0, ["D..", ".D.", ".D.", "..D"], 'A')
+        h.part(x - 3, -4, STAR, 'C')
+        return
+    h.casting_arm()
+    h.part(x, -4 - 2 * spell, ["D", "D", "D", "C"], 'A')
+    if spell == 0:
+        h.part(x - 2, -8, STAR, 'C')
+        h.part(x - 4, -9, ["Y......Y"])
+    else:
+        h.part(x - 3, -12, BIG_STAR, 'C')
+        h.sparks((x - 8, -9), (x - 3, -17), (x - 6, -2))
+
+
+def bow(h, spell):
+    """The string is only dots, because an outline would turn it into a rope."""
+    x = -h.animal.reach
+    if spell < 0:
+        h.part(x - 12, -1, BOW, 'A')
+        return
+    if spell == 0:
+        h.part(x - 15, 4, ["fffffff", "fffffff"], 'A')
+        h.part(x - 15, -2, ['.' * min(k, 10 - k) + 'w' for k in range(11)])
+        h.part(x - 18, -3, LEVEL_BOW, 'A')
+        h.part(x - 21, 3, ["FFFFFFFFFFFF"], 'A')
+        h.part(x - 24, 1, ["...G", ".YYG", "YwYG", ".YYG", "...G"], 'C')
+    else:
+        h.part(x - 16, -2, ["fff....", "ffff...", ".ffff..", "..ffff.", "...ffff", "....ffJ"], 'A')
+        h.part(x - 18, -7, ['.' * 9 + 'w'] * 10 + ['w' * 10])
+        h.part(x - 20, -8, LIFTED_BOW, 'A')
+        h.part(x - 20, -8, ['.' * k + 'F' for k in range(11)], 'A')
+        h.part(x - 22, -10, ARROWHEAD, 'C')
+        h.sparks((x - 25, -4), (x - 25, -13), (x - 16, -14))
+    h.casting_arm()
+
+
+def staff(h, spell):
+    x = 11 + h.animal.reach // 4
+    if spell < 0:
+        h.part(x, -6, ["DC"] * 17, 'A')
+        h.part(x - 3 + h.pose.wag, -11, SPROUT, 'h')
+        return
+    if spell == 0:
+        h.part(x, -8, ["DC"] * 17, 'A')
+        h.part(x - 1, -13, BUD, 'h')
+        h.part(x + 2, -17, ["Y...", "....", "....", "...Y"])
+    else:
+        h.part(x + 2, -11, ["DC"] * 17, 'A')
+        h.part(x - 2, -13, LEAVES, 'h')
+        h.part(x - 2, -21, BLOSSOM, '1')
+        h.sparks((x - 6, -22), (x + 10, -21), (x + 8, -9))
+    h.casting_arm()
+
+
+class Outfit(NamedTuple):
+    line: str           # outline of the clothes
+    hat: Callable
+    low: int            # how far the hat comes down over the forehead
+    push: tuple         # how far its brim pushes ears at the side of the head out and down
+    tool: Callable
+    side: int           # -1 for a tool in the left hand, 1 in the right. The tail hangs on the other side
+    spare: int          # the arm that only hangs down while casting: 0 left, 1 right, or -1 if both are busy
+
+
+OUTFITS = {
+    'witch': Outfit('q', witch_hat, 1, (-1, 2), wand, -1, 1),
+    'hunter': Outfit('A', cap, 0, (0, 0), bow, -1, -1),
+    'druid': Outfit('h', crown, 1, (0, 0), staff, 1, 0),
+}
+MIDDLE, FLOOR = 32, 56      # where a hero stands on its sheet, before that is cut to size
+COLLAR = 11                 # how high the collar is above the floor
+
+
+class Hero:
+    """An animal in an outfit. All parts are placed from the middle of the collar."""
+
+    def __init__(self, race, job, pose):
+        self.animal, self.outfit, self.pose = RACES[race], OUTFITS[job], pose
+        self.slim = self.animal.build == 'slim'
+        self.cut = (job, self.animal.build)
+        # The druid leans away from the blossom, or it would hide an ear.
+        self.lean = -1 if self.outfit.side > 0 and pose.spell == 1 else 0
+        self.figure = Figure(64, 64)
+
+    def part(self, x, y, rows, line=None):
+        self.figure.part(swap(rows, **self.animal.fur), MIDDLE + x, FLOOR - COLLAR - self.pose.up + y, line)
+
+    def on_head(self, x, y, rows, line=None):
+        self.part(x + self.lean, y - self.animal.chin, rows, line)
+
+    def sparks(self, *places):
+        for x, y in places:
+            self.part(x, y, SPARK)
+
+    def draw(self):
+        if self.animal.tail:
+            self.tail(*self.animal.tail)
+        self.body()
+        if self.pose.spell < 0:
+            self.outfit.tool(self, -1)
+            self.arms(0, 1)
+            self.face()
+        else:       # what casts the spell is in front of the face
+            if self.outfit.spare >= 0:
+                self.arms(self.outfit.spare)
+            self.face()
+            self.outfit.tool(self, self.pose.spell)
+        return self.figure.im
+
+    def tail(self, x, y, swing, rows):
+        fur = self.animal.fur
+        rows = round_off(rows, fur['f'], fur['a'], fur['d'])
+        x += swing * max(0, self.pose.wag)
+        if self.outfit.side > 0:
+            x, rows = -x - len(rows[0]), flip(rows)
+        self.part(x, y - self.pose.wag, rows, self.animal.line)
+
+    def body(self):
+        foot, clothes = self.animal.foot, CLOTHES[self.cut]
+        for x, lifted in zip((-4, 1) if self.slim else (-6, 2), self.pose.foot):
+            self.part(x, COLLAR + self.pose.up - len(foot) - lifted, foot, 'A')
+        self.part(-(len(clothes[0]) // 2), 1 if self.slim else -1, clothes, self.outfit.line)
+
+    def arms(self, *which):
+        """Arms that hang down. A left hand without a tool swings along with the step."""
+        for k in which:
+            x, y, rows = ARMS[self.cut][k]
+            swings = k == 0 and self.outfit.side > 0 and self.pose.foot[0] > 0
+            self.part(x, y + swings, rows, self.outfit.line)
+
+    def casting_arm(self):
+        x, y, rows = CASTING[self.cut][self.pose.spell]
+        self.part(x, y, rows, self.outfit.line)
+
+    def face(self):
+        """Ears, head and hat. The hat covers the lower part of the ears."""
+        animal, w = self.animal, len(self.animal.head[0])
+        x, y, left, right = animal.ear
+        if y >= 0:
+            x, y = x + self.outfit.push[0], y + self.outfit.push[1]
+        tip = self.pose.tip * animal.twitchy
+        self.on_head(x - w // 2, y + (tip > 0), left, animal.line)
+        self.on_head(w // 2 - x - len(right[0]), y + (tip < 0), right, animal.line)
+        self.on_head(-w // 2, 0, animal.head, animal.line)
+        x, y = animal.eye
+        self.twice(*((x - 1, y + 1, HAPPY) if self.pose.spell == 1 else (x, y, EYE)))
+        self.twice(*animal.cheek, ["XX"])
+        self.outfit.hat(self, w, self.outfit.low)
+
+    def twice(self, x, y, rows):
+        """The same on both sides of the face."""
+        w = len(self.animal.head[0])
+        self.on_head(x - w // 2, y, rows)
+        self.on_head(w // 2 - x - len(rows[0]), y, rows)
+
+
+def trimmed(frames, anchor):
+    """Cuts away what is empty in every frame."""
+    boxes = [f.getbbox() for f in frames]
+    x, y = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    box = (x, y, max(b[2] for b in boxes), max(b[3] for b in boxes))
+    return Sprite([f.crop(box) for f in frames], (anchor[0] - x, anchor[1] - y))
+
+
+STEP = ((0, 0), (2, 0), (0, 0), (0, 2))
+UP = (0, 1, 0, 1)
+WAVE = (0, 1, 0, -1)
+POSES = {
+    'down': [Pose(UP[k], STEP[k], WAVE[k], WAVE[k]) for k in range(4)],
+    'cast': [Pose(spell=0), Pose(up=1, wag=2, tip=1, spell=1)],
+}
+
+
+def heroes():
+    """Every animal in every outfit."""
+    return {
+        f'{race}-{job}-{name}': trimmed([Hero(race, job, pose).draw() for pose in poses], (MIDDLE, FLOOR))
+        for race in RACES for job in OUTFITS for name, poses in POSES.items()
+    }
+
+
+def hand(animal, job):
+    """Where a spell starts: the shining tip of the tool, in pixels from the anchor. Less than 0 is up."""
+    return {
+        'witch': (-11 - animal.reach, -22),
+        'hunter': (-21 - animal.reach, -21),
+        'druid': (14 + animal.reach // 4, -29),
+    }[job]
+
+
+HANDS = {f'{race}-{job}': hand(animal, job) for race, animal in RACES.items() for job in OUTFITS}
+
+
+# --------------------------------------------------------------------------
+# Decoy, a toy that the fox leaves on the path
+# --------------------------------------------------------------------------
+TOY_HEAD = [
+    "..444442444L4L..",
+    ".44444444444444.",
+    "4444444244444444",
+    "4444444444444444",
+    "4444444244444444",
+    "w44444444444444w",
+    "www4444444444www",
+    ".wwwwwwKKwwwwww.",
+    "...wwwwwwwwww...",
+]
+TOY_EAR = ["44...", "4444.", "4XX44", "4XX44", "44444"]
+TOY_BODY = [
+    "..444444..",
+    ".44wwww44.",
+    ".44wbww44.",
+    "444wwww444",
+    "444wbww444",
+    "4444ww4444",
+    ".44444444.",
+]
+TOY_TAIL = [
+    "..ww",
+    ".www",
+    "33ww",
+    "333.",
+    "33..",
+]
+PATCHED_EAR = ["...PP", ".PlPp", "PPPlp", "PlPPp", "PPPPp"]      # sewn on again, from another cloth
+BUTTON = [".KK.", "KyKK", "KKyK", ".KK."]
+
+
+def decoy(k):
+    """A plush fox that wobbles on its stick: the head goes first, the arms and legs follow."""
+    f = Figure(28, 30)
+    lean, late = (0, 1, 0, -1)[k], (-1, 0, 1, 0)[k]
+    f.part(["DC"] * 7, 13, 21, 'A')
+    f.part(TOY_TAIL, 20, 15 + late, '1')
+    f.part(round_off(TOY_BODY, '4', '5', '3'), 9, 14, '1')
+    for x in (8, 16):
+        f.part([".44.", "4ww4", ".ww."], x + late, 19, '2')
+    f.part([".44", "444", "ww."], 7, 15 - lean, '2')
+    f.part(["44.", "443", ".ww"], 18, 15 + lean, '2')
+    f.part(round_off(TOY_EAR, '4', '5', '3'), 5 + lean, 1, '1')
+    f.part(PATCHED_EAR, 18 + lean, 1, 'q')
+    f.part(round_off(TOY_HEAD, '4', '5', '3'), 6 + lean, 5, '1')
+    f.dots(BUTTON, 8 + lean, 8)
+    f.dots(BUTTON, 16 + lean, 8)
+    f.dots(["XX"], 7 + lean, 11)
+    f.dots(["XX"], 19 + lean, 11)
     return f.im
 
 
@@ -691,16 +1048,10 @@ def hound_up(k):
 
 
 # --------------------------------------------------------------------------
-STEP = ((0, 0), (2, 0), (0, 0), (0, 2))
-UP = (0, 1, 0, 1)
-
-
 def sprites():
     return {
-        'fox-witch-down': Sprite([fox(UP[k], STEP[k], (0, 1, 0, -1)[k], (0, 1, 0, -1)[k]) for k in range(4)], (16, 37)),
-        'fox-witch-cast': Sprite([fox(0, (0, 0), 0, 0, EYE, 0), fox(1, (0, 0), 2, 1, HAPPY, 1)], (22, 39)),
-        'bear-druid-down': Sprite([bear(UP[k], STEP[k], (0, 1, 0, -1)[k]) for k in range(4)], (16, 35)),
-        'otter-hunter-down': Sprite([otter(UP[k], STEP[k], (0, 1, 0, -1)[k], (0, 1, 0, 0)[k]) for k in range(4)], (16, 35)),
+        **heroes(),
+        'decoy': trimmed([decoy(k) for k in range(4)], (14, 28)),
         'hollow-down': Sprite([hollow_down(k) for k in range(4)], (14, 32)),
         'hollow-up': Sprite([hollow_up(k) for k in range(4)], (14, 32)),
         'hollow-side': Sprite([hollow_side(k) for k in range(4)], (13, 32)),

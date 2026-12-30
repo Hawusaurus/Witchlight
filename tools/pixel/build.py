@@ -65,13 +65,15 @@ def main():
     atlas.save(folder / 'sprites.png', optimize=True)
     rows = ',\n'.join(f'    {json.dumps(n)}: {json.dumps(s)}' for n, s in listing.items())
     ramps = ',\n'.join(f'    {json.dumps(n)}: {json.dumps(s)}' for n, s in RAMPS.items())
-    # Where the attacks of a tower start, counted from the pixel it stands on, and the width of every letter.
+    # Where the attacks of a tower and the spells of a hero start, counted from the pixel they stand on,
+    # and the width of every letter.
     hearts = importlib.import_module('towers').HEARTS
+    hands = importlib.import_module('people').HANDS
     ui = importlib.import_module('ui')
     letters = {'characters': ui.CHARACTERS, 'advance': ui.ADVANCE}
     text = (
         '{\n  "ramps": {\n' + ramps + '\n  },\n'
-        f'  "hearts": {json.dumps(hearts)},\n  "letters": {json.dumps(letters)},\n'
+        f'  "hearts": {json.dumps(hearts)},\n  "hands": {json.dumps(hands)},\n  "letters": {json.dumps(letters)},\n'
         '  "sprites": {\n' + rows + '\n  }\n}\n'
     )
     (folder / 'sprites.json').write_text(text, encoding='utf-8', newline='\n')
