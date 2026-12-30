@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createResolutionControl } from './resolution';
 
 /** Plays for a while on a pretend computer that needs this many seconds per frame at a given scale. */
-function play(seconds: number, frameTime: (scale: number, now: number) => number) {
+function play(
+  seconds: number,
+  frameTime: (scale: number, now: number) => number,
+  workTime: (scale: number) => number | undefined = () => undefined,
+) {
   let scale = 1;
   const changes: number[] = [];
   const control = createResolutionControl((next) => {
@@ -11,7 +15,7 @@ function play(seconds: number, frameTime: (scale: number, now: number) => number
   });
   for (let now = 0; now < seconds; ) {
     const frame = frameTime(scale, now);
-    control(frame);
+    control(frame, workTime(scale));
     now += frame;
   }
   return { scale, changes };
@@ -44,6 +48,16 @@ describe('createResolutionControl', () => {
     const { scale, changes } = play(60, () => 1 / 30);
     expect(changes).toEqual([0.85, 1]);
     expect(scale).toBe(1);
+  });
+
+  it('keeps the full resolution when pictures are late but the graphics chip has time', () => {
+    const late = (_: number, now: number): number => (Math.floor(now / 3) % 2 === 0 ? 1 / 60 : 1 / 40);
+    expect(play(120, late, () => 0.008).changes).toEqual([]);
+  });
+
+  it('goes down when the graphics chip itself is overloaded', () => {
+    const work = (scale: number): number => 0.03 * scale * scale;
+    expect(play(10, (scale) => at60Hz(work(scale)), work).changes).toEqual([0.85, 0.72]);
   });
 
   it('ignores the time while the window was hidden', () => {

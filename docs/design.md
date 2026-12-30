@@ -31,6 +31,27 @@ Proposed for the rest of it:
 | Lantern + Bell | Each toll sends out a pulse of light that burns back the dark |
 | Thorn + Bell | Each toll makes thorns burst out of the path |
 
+### Built so far
+
+The Lantern stands in the game, and it burns enemies. It does not reveal anything
+yet, because no enemy hides.
+
+- **Witchlight:** it has 20 light. Every enemy that reaches it puts out 1. At 0 the
+  night is lost.
+- **Motes of light:** the currency. Fallen enemies and survived waves give motes,
+  and towers cost them.
+- **Night:** eight waves. Players start each one themselves and can build at any time.
+- **Placement:** towers stand beside the path or in the glade, not deep in the
+  forest. Holding Shift places several in a row.
+
+| Enemy | What it is |
+|---|---|
+| Hollow | A fallen stag in a cloak of shadow. Slow and tough |
+| Hound | A fallen wolf, little more than a skull and claws. Fast and frail |
+
+The numbers are in `src/sim/data/`. Tests play whole nights with them: well placed
+towers win, careless ones cost light, and badly placed ones lose.
+
 ## Races
 
 Requested: badger, fox, elk, bear, otter, mouse, sparrow, caterpillar.

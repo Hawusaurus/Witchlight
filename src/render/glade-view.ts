@@ -1,6 +1,7 @@
 import {
   ACESFilmicToneMapping,
   Color,
+  GPUTimer,
   type Node,
   RenderPipeline,
   Scene,
@@ -37,6 +38,8 @@ const MAX_PIXEL_RATIO = 1.5;
 /** Height of the flame's foot above the altar. */
 const FLAME_HEIGHT = 0.95;
 
+/** Every so many pictures, the time the graphics chip needs is measured. */
+const MEASURE_EVERY = 10;
 /** Pictures in which everything is drawn once, so that no shader has to be built during a fight. */
 const WARM_UP = 2;
 
@@ -118,6 +121,9 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
 
   const adjustResolution = createResolutionControl((scale) => scenePass.setResolutionScale(scale));
   const spot = new Vector3();
+  const timer = new GPUTimer(renderer);
+  /** Seconds the graphics chip worked on a recent picture. Stays unknown where it cannot be measured. */
+  let work: number | undefined;
   let previous = performance.now();
   let pictures = 0;
   /** What the flame shows. It follows the rules a little later. */
@@ -160,11 +166,11 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
       const now = performance.now();
       const elapsed = (now - previous) / 1000;
       previous = now;
-      adjustResolution(elapsed);
+      adjustResolution(elapsed, work);
       if (pictures <= WARM_UP) {
         towers.preview(pictures < WARM_UP ? { ...map.witchlight, kind: 'lantern', allowed: true } : undefined);
-        pictures += 1;
       }
+      pictures += 1;
 
       burning += (state.light / state.fullLight - burning) * Math.min(1, elapsed * 3);
       witchlight.setStrength(burning < 0.005 ? 0 : burning);
@@ -173,7 +179,14 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
       if (standingChanged) witchlight.light.shadow.needsUpdate = true;
       enemies.update(state.enemies, alpha, now / 1000);
       shots.update(state, alpha);
+
+      if (pictures % MEASURE_EVERY !== 0) {
+        pipeline.render();
+        return;
+      }
+      timer.begin();
       pipeline.render();
+      void timer.end().then((time) => (work = time ? time.delta / 1000 : undefined));
     },
   };
 }

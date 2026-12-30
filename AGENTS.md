@@ -9,10 +9,10 @@ This file is the single source of project rules for every coding agent.
 
 ## Status
 
-The first map can be seen: the night glade with its path, forest and the
-Witchlight, in a desktop window with a Windows installer. The core of the
-simulation has tests. There is no gameplay yet: no enemies, towers or characters.
-`src/net/` does not exist until something needs it.
+The first map can be played alone: eight waves of two kinds of enemies walk the
+path, and the player places Lantern towers with the mouse. There are no
+characters, classes, other towers, bindings, sound or co-op yet. `src/net/` does
+not exist until something needs it.
 
 ## Fixed requirements
 
@@ -65,12 +65,13 @@ Do not build on these as if they were decided. Ask first.
 |---|---|
 | `index.html`, `src/main.ts` | Entry point that connects simulation and rendering |
 | `src/sim/` | Game rules: waves, towers, bindings, damage, levelling |
+| `src/sim/data/` | Numbers for enemies, towers and waves |
 | `src/render/` | Three.js scenes, materials, effects, animation |
 | `src/ui/` | Menus and in-game interface |
 | `src/net/` | Co-op connection and syncing |
 | `src/desktop/` | Electron main process and preload |
 | `assets/models/` | Models as `.glb`, built by `tools/blender/`. Never edit them by hand |
-| `tools/blender/` | One Python script per model file, and the shared `common.py` |
+| `tools/blender/` | One Python script per model file, and the shared `common.py` and `shapes.py` |
 | `build/` | App icon. `icon.svg` is the source, and its `#small` view is used below 64 px |
 | `docs/` | Game design |
 
@@ -123,6 +124,7 @@ it does not know. Until the game is signed:
 - `tools/blender/common.py` sets the rules all models share: one unit is one game
   unit, the origin sits on the ground, colours are vertex colours from its
   palette, and there are only the materials "Matte" and "Glow".
+- `tools/blender/shapes.py` has the shared ways to carve, bend and colour shapes.
 - The game replaces both materials with its own from `src/render/materials.ts`,
   so that everything reacts to the Witchlight in the same way.
 - Judge a model by its preview from the game's camera angle, 50 degrees.
@@ -137,9 +139,14 @@ it does not know. Until the game is signed:
 - Multisampling stays off, because the grass makes it very expensive. The edges
   are smoothed afterwards with FXAA.
 - `src/render/resolution.ts` lowers the resolution of the scene when the graphics
-  chip cannot keep up. Check a slow scene with it switched off.
-- Shadows are drawn once, because nothing that casts one moves yet. Moving
-  characters need their own solution, not `autoUpdate` for the whole forest.
+  chip cannot keep up. It goes by the chip's own working time, because frames can
+  also be late for other reasons. Check a slow scene with it switched off.
+- Shadows are drawn only when a tower has finished growing or is gone. Everything
+  that walks gets a soft dark spot instead (`src/render/enemies.ts`). Never turn on
+  `autoUpdate` for the whole forest.
+- Towers have no real lights. `src/render/lamp-light.ts` draws their light into one
+  small texture, so that twenty lamps cost as much as one.
+- Things that move in large numbers go through `src/render/crowd.ts`.
 
 ## Commits
 
