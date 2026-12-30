@@ -12,13 +12,15 @@ import {
   Vector3,
 } from 'three/webgpu';
 import { createRandom, type GameMap } from '../sim';
-import { createGlowMaterial, createMatteMaterial, type MatteOptions } from './materials';
+import { createGlowMaterial, createLeafMaterial, createMatteMaterial, type LeafOptions, type MatteOptions } from './materials';
 import type { ModelLibrary } from './models';
 import { FOREST_LAYERS, type Placement, scatter, type TakenSpace } from './scatter';
 import type { Terrain } from './terrain';
 
 export interface Forest {
   readonly object: Group;
+  /** Trees and stones, without the parts that glow. */
+  readonly solids: readonly InstancedMesh[];
   /** Takes away plants and small stones, to make room for a tower. */
   clear(x: number, z: number, radius: number): void;
   /** Puts back everything that was cleared. */
@@ -54,6 +56,7 @@ export function createForest(
   terrain: Terrain,
   models: ModelLibrary,
   options: Pick<MatteOptions, 'light' | 'lamps'>,
+  leafOptions: LeafOptions,
 ): Forest {
   const forest = new Group();
   forest.name = 'Forest';
@@ -61,6 +64,7 @@ export function createForest(
   const glow = createGlowMaterial();
   const taken: TakenSpace[] = [];
   const stands: Stand[] = [];
+  const solids: InstancedMesh[] = [];
   let view: Frustum | undefined;
 
   /** Sorts what the camera sees to the front of the list. The rest is only needed for its shadows. */
@@ -117,6 +121,7 @@ export function createForest(
       mesh.renderOrder = order;
       mesh.frustumCulled = false;
       forest.add(mesh);
+      if (!glows && order === 0) solids.push(mesh);
       return mesh;
     });
     const stand: Stand = { growths, meshes, clears };
@@ -128,7 +133,8 @@ export function createForest(
   add('altar', [{ x, z, size: 1, turn: 0, tone: 1, lean: 0 }], createMatteMaterial(options), true);
 
   for (const layer of FOREST_LAYERS) {
-    const matte = createMatteMaterial({ ...options, sway: layer.sway ?? 0, leafy: layer.leafy ?? false });
+    const sway = layer.sway ?? 0;
+    const matte = layer.leafy ? createLeafMaterial({ ...leafOptions, sway }) : createMatteMaterial({ ...options, sway });
     const groups = layer.models.map((): Placement[] => []);
     for (const placement of scatter(map, terrain, layer, random, taken)) {
       const index = random.int(0, groups.length - 1);
@@ -143,6 +149,7 @@ export function createForest(
   }
   return {
     object: forest,
+    solids,
     clear(clearX, clearZ, radius) {
       for (const stand of stands) {
         if (!stand.clears) continue;

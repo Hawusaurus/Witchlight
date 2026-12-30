@@ -32,11 +32,12 @@ import { createCamera, frameMap } from './camera';
 import { createEffects } from './effects';
 import { createEnemies, enemyLooks } from './enemies';
 import { createForest } from './forest';
-import { createFieldTexture, createGround } from './ground';
+import { createFieldTexture } from './ground';
 import { createHedges } from './hedges';
 import { createLampLight } from './lamp-light';
 import { loadModels } from './models';
 import { createNoiseTexture } from './noise';
+import { createPainting } from './painting';
 import { palette } from './palette';
 import { pickGround, pickTower } from './picking';
 import { createResolutionControl } from './resolution';
@@ -92,7 +93,16 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
 
   const lampLight = createLampLight(map);
   const surface = { light: lightPosition, lamps: lampLight.glow };
-  const forest = createForest(map, terrain, models, surface);
+  const night = createNightLights();
+  const painting = createPainting(map, terrain, field, noise, lampLight, night, witchlight, lightPosition);
+  const forest = createForest(map, terrain, models, surface, {
+    ...night,
+    witchlight: witchlight.light,
+    source: lightPosition,
+    shadeAt: painting.shadeAt,
+    lampTint: lampLight.tint,
+  });
+  painting.include(forest.solids);
   const towers = createTowers(terrain, models, surface);
   const hedges = createHedges(terrain, models, surface);
   const spikes = createSpikes(terrain, models, surface);
@@ -104,8 +114,8 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
   scene.background = new Color(palette.night);
   scene.fogNode = createFog(map, noise);
   scene.add(
-    createNightLights(),
-    createGround(map, terrain, field, noise, lampLight.glow),
+    night.object,
+    painting.ground,
     forest.object,
     towers.object,
     hedges.object,
@@ -132,6 +142,8 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
   pipeline.outputColorTransform = false;
   pipeline.outputNode = vec4(finished.rgb.add(grain.mul(1.6 / 255)), 1);
 
+  /** Whether the ground and the shadows have to be painted again, because the view or the shadows have changed. */
+  let repaint = true;
   const resize = (): void => {
     const { clientWidth, clientHeight } = canvas;
     if (clientWidth === 0 || clientHeight === 0) return;
@@ -139,6 +151,7 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
     renderer.setSize(clientWidth, clientHeight, false);
     frameMap(camera, map, clientWidth / clientHeight);
     forest.watch(camera);
+    repaint = true;
   };
   new ResizeObserver(resize).observe(canvas);
   resize();
@@ -245,20 +258,19 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
       witchlight.setStrength(burning < 0.005 ? 0 : burning);
       const changes = [towers.update(state.towers, now / 1000), hedges.update(state.bindings, now / 1000)];
       if (changes.some(({ lampsChanged }) => lampsChanged)) lampLight.update([...towers.lamps, ...hedges.lamps]);
-      if (changes.some(({ standingChanged }) => standingChanged)) witchlight.light.shadow.needsUpdate = true;
+      if (changes.some(({ standingChanged }) => standingChanged)) repaint = witchlight.light.shadow.needsUpdate = true;
       spikes.update(now / 1000);
       enemies.update(state.enemies, alpha, now / 1000);
       drawFlames(state.enemies, alpha);
       drawThread();
       shots.update(state, alpha);
 
-      if (pictures % MEASURE_EVERY !== 0) {
-        pipeline.render();
-        return;
-      }
-      timer.begin();
+      if (repaint) painting.paint(renderer, scene, camera);
+      repaint = false;
+      const measured = pictures % MEASURE_EVERY === 0;
+      if (measured) timer.begin();
       pipeline.render();
-      void timer.end().then((time) => (work = time ? time.delta / 1000 : undefined));
+      if (measured) void timer.end().then((time) => (work = time ? time.delta / 1000 : undefined));
     },
   };
 }

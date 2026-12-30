@@ -1,5 +1,5 @@
 import { type Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, type Node, RGBAFormat } from 'three/webgpu';
-import { diffuseColor, normalWorld, positionWorld, sin, texture, time, vec2 } from 'three/tsl';
+import { diffuseColor, float, normalWorld, positionWorld, sin, texture, time, vec2 } from 'three/tsl';
 import type { GameMap } from '../sim';
 
 /** Texels per unit. */
@@ -23,8 +23,13 @@ export interface Lamp {
 export interface LampLight {
   /** Light to add to a surface. Call it in the material's emissive colour. */
   readonly glow: Node<'vec3'>;
+  /** The light alone, before the colour and the slope of a surface. */
+  readonly tint: Node<'vec3'>;
   update(lamps: readonly Lamp[]): void;
 }
+
+/** Lamps shine from above, so slopes get less of their light. */
+export const facingLamps = (up: Node<'float'>): Node<'float'> => up.mul(0.4).add(0.6);
 
 export function createLampLight(map: GameMap): LampLight {
   const width = (map.width + MARGIN * 2) * DETAIL;
@@ -38,11 +43,11 @@ export function createLampLight(map: GameMap): LampLight {
 
   const spot = positionWorld.xz.div(vec2(map.width + MARGIN * 2, map.depth + MARGIN * 2)).add(0.5);
   const flicker = sin(time.mul(2.3).add(positionWorld.x.mul(0.4))).mul(0.07).add(1);
-  const facing = normalWorld.y.mul(0.4).add(0.6);
-  const glow = diffuseColor.rgb.mul(texture(image, spot).rgb).mul(facing.mul(flicker).mul(1.9));
+  const tint = texture(image, spot).level(float(0)).rgb.mul(flicker.mul(1.9));
 
   return {
-    glow,
+    glow: diffuseColor.rgb.mul(tint).mul(facingLamps(normalWorld.y)),
+    tint,
     update(lamps) {
       values.fill(0);
       for (const { x, z, strength, color } of lamps) {

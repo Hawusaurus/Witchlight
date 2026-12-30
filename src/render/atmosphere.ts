@@ -48,10 +48,16 @@ export function createFog(map: GameMap, noise: Texture) {
   return fog(depth.toVertexStage(), amount.toVertexStage());
 }
 
-export function createNightLights(): Group {
-  const lights = new Group();
-  lights.name = 'NightLights';
-  lights.add(new HemisphereLight(palette.sky, 0x16272a, 2.1));
+export interface NightLights {
+  readonly object: Group;
+  readonly sky: HemisphereLight;
+  readonly moon: DirectionalLight;
+}
+
+export function createNightLights(): NightLights {
+  const object = new Group();
+  object.name = 'NightLights';
+  const sky = new HemisphereLight(palette.sky, 0x16272a, 2.1);
 
   const moon = new DirectionalLight(palette.moon, 3);
   moon.position.set(-26, 38, -20);
@@ -69,8 +75,8 @@ export function createNightLights(): Group {
   moon.shadow.radius = 4;
   moon.shadow.autoUpdate = false;
   moon.shadow.needsUpdate = true;
-  lights.add(moon);
-  return lights;
+  object.add(sky, moon);
+  return { object, sky, moon };
 }
 
 /** Thin sheets of mist that drift between the trees and leave the open ground clear. */

@@ -144,6 +144,14 @@ it does not know. Until the game is signed:
 - Shadows are drawn only when a tower has finished growing or is gone. Everything
   that walks gets a soft dark spot instead (`src/render/enemies.ts`). Never turn on
   `autoUpdate` for the whole forest.
+- The ground, and the shadows on trees and stones, are painted once in
+  `src/render/painting.ts`, just as the camera sees them. This works only because the
+  camera never moves. Whatever changes the view or the standing shadows has to ask for
+  a new painting (`repaint` in `src/render/glade-view.ts`).
+- Three.js updates its lights only once per picture. Changing a light between two
+  renderings of the same picture does nothing, so the painting works out its light
+  with `nightLight` from `src/render/materials.ts`.
+- Grass and ferns work out their light at their corners, not for every pixel.
 - Towers have no real lights. `src/render/lamp-light.ts` draws their light into one
   small texture, so that twenty lamps cost as much as one.
 - Things that move in large numbers go through `src/render/crowd.ts`.

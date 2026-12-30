@@ -13,7 +13,7 @@ import {
   vec3,
 } from 'three/tsl';
 import { createFlame } from './flame';
-import { witchlightStrength } from './materials';
+import { witchlightPower, witchlightStrength } from './materials';
 import { palette } from './palette';
 
 const SPARKS = 46;
@@ -95,7 +95,8 @@ export function createWitchlight(position: Vector3, noise: Texture): Witchlight 
       flame.scale.copy(flameSize).multiplyScalar(0.35 + 0.65 * strength);
       halo.scale.setScalar(HALO_SIZE * (0.4 + 0.6 * strength));
       sparks.count = Math.max(1, Math.round(SPARKS * strength));
-      light.intensity = burning ? FULL_POWER * (0.25 + 0.75 * strength) : 0;
+      witchlightPower.value = burning ? 0.25 + 0.75 * strength : 0;
+      light.intensity = FULL_POWER * witchlightPower.value;
       witchlightStrength.value = strength;
     },
   };

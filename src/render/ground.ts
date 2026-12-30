@@ -3,9 +3,7 @@ import {
   ClampToEdgeWrapping,
   DataTexture,
   LinearFilter,
-  Mesh,
   type Node,
-  MeshLambertNodeMaterial,
   PlaneGeometry,
   RGBAFormat,
   type Texture,
@@ -23,7 +21,6 @@ import {
   positionWorld,
   smoothstep,
   texture,
-  transformNormalToView,
   vec2,
   vec3,
 } from 'three/tsl';
@@ -128,18 +125,15 @@ const slabs = Fn(([spot]: [Node<'vec2'>]) => {
   return vec3(nearest, second, pick);
 });
 
-export function createGround(
+/** What the ground looks like: its colours, and the direction every spot faces, with small bumps. */
+export function describeGround(
   map: GameMap,
-  terrain: Terrain,
   field: Texture,
   noise: Texture,
-  lamps: Node<'vec3'>,
-): Mesh {
-  const material = new MeshLambertNodeMaterial();
-  material.emissiveNode = lamps;
+): { readonly colour: Node<'vec3'>; readonly normal: Node<'vec3'> } {
   const spot = positionWorld.xz;
 
-  material.colorNode = Fn(() => {
+  const colour = Fn(() => {
     const { pathDistance, forestDistance } = readField(field);
     const soft = texture(noise, spot.mul(0.021)).r.toVar();
     const patches = texture(noise, spot.mul(0.058)).r.toVar();
@@ -176,12 +170,5 @@ export function createGround(
   const here = bump(vec2(0, 0));
   const slope = vec3(here.sub(bump(vec2(0.25, 0))), 0, here.sub(bump(vec2(0, 0.25))));
   const strength = smoothstep(map.pathWidth * 0.42, map.pathWidth * 0.68, readField(field).pathDistance).mul(0.8).add(0.9);
-  material.normalNode = transformNormalToView(normalLocal.add(slope.mul(strength)).normalize());
-
-  const ground = new Mesh(createTerrainSheet(terrain, 225, 144), material);
-  ground.name = 'Ground';
-  ground.receiveShadow = true;
-  // Drawn last, because plants and trees cover much of it.
-  ground.renderOrder = 2;
-  return ground;
+  return { colour, normal: normalLocal.add(slope.mul(strength)).normalize() };
 }

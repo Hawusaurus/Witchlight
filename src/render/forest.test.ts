@@ -1,7 +1,8 @@
-import { BoxGeometry, type InstancedMesh, Matrix4, PerspectiveCamera, Vector3 } from 'three/webgpu';
-import { vec3 } from 'three/tsl';
+import { BoxGeometry, type InstancedMesh, Matrix4, PerspectiveCamera, PointLight, Vector3 } from 'three/webgpu';
+import { vec2, vec3 } from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { gladeMap } from '../sim';
+import { createNightLights } from './atmosphere';
 import { createCamera, frameMap } from './camera';
 import { createForest } from './forest';
 import { FOREST_LAYERS } from './scatter';
@@ -13,7 +14,13 @@ function plantForest() {
   const names = ['altar', ...FOREST_LAYERS.flatMap(({ models }) => models)];
   const models = new Map(names.map((name) => [name, [{ geometry: box, glows: false }]]));
   const light = new Vector3();
-  const forest = createForest(gladeMap, createTerrain(gladeMap), models, { light, lamps: vec3(0) });
+  const forest = createForest(gladeMap, createTerrain(gladeMap), models, { light, lamps: vec3(0) }, {
+    ...createNightLights(),
+    witchlight: new PointLight(),
+    source: light,
+    shadeAt: () => vec2(1),
+    lampTint: vec3(0),
+  });
   const meshes = forest.object.children as InstancedMesh[];
   const find = (name: string): InstancedMesh => {
     const mesh = meshes.find((each) => each.name === name);
