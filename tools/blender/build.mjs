@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const folder = dirname(fileURLToPath(import.meta.url));
 const output = join(folder, '../../assets/models');
+/** Used by the model scripts, but no models themselves. */
+const SHARED = ['common.py', 'shapes.py'];
 
 function findBlender() {
   if (process.env.BLENDER) return process.env.BLENDER;
@@ -25,7 +27,7 @@ if (!blender) {
 }
 
 const all = readdirSync(folder)
-  .filter((file) => file.endsWith('.py') && file !== 'common.py')
+  .filter((file) => file.endsWith('.py') && !SHARED.includes(file))
   .map((file) => file.slice(0, -3));
 const wanted = process.argv.slice(2);
 const unknown = wanted.filter((name) => !all.includes(name));

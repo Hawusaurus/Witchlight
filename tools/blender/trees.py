@@ -33,14 +33,13 @@ from common import (
     triangles,
     tube,
 )
+from shapes import (
+    decimate,
+    ramp,
+    trim_below,
+)
 
 UP = Vector((0, 0, 1))
-
-
-def ramp(value, low, high):
-    """0 below `low`, 1 above `high`, smooth in between."""
-    t = min(1.0, max(0.0, (value - low) / (high - low)))
-    return t * t * (3 - 2 * t)
 
 
 def turn(a, b, t):
@@ -49,25 +48,6 @@ def turn(a, b, t):
 
 
 # --- Helpers for grown shapes -------------------------------------------------
-
-
-def decimate(obj, target):
-    """Reduces the mesh to at most `target` triangles."""
-    count = triangles(obj)
-    if count > target:
-        obj.modifiers.new("Decimate", "DECIMATE").ratio = target / count
-        apply_modifiers(obj)
-    return obj
-
-
-def trim_below(obj, z):
-    """Removes everything under the height z. The hole is hidden in the ground."""
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    geometry = [*bm.verts, *bm.edges, *bm.faces]
-    bmesh.ops.bisect_plane(bm, geom=geometry, plane_co=(0, 0, z), plane_no=UP, clear_inner=True)
-    bm.to_mesh(obj.data)
-    bm.free()
 
 
 def oval(position, center, radii, into, depth):
