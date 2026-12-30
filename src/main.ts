@@ -1,7 +1,7 @@
 import { createFixedStepper, createSimulation, STEP_SECONDS } from './sim';
+import { createHand } from './ui/hand';
 import { createHud } from './ui/hud';
 import { showLoading } from './ui/loading';
-import { createPlacement } from './ui/placement';
 
 const nextFrame = (): Promise<number> => new Promise((resolve) => requestAnimationFrame(resolve));
 
@@ -17,14 +17,19 @@ async function start(): Promise<void> {
   const { state, send } = simulation;
   const stepper = createFixedStepper(STEP_SECONDS, () => simulation.step());
 
-  const placement = createPlacement(canvas, {
+  const hand = createHand(canvas, {
     pick: view.pick,
-    findProblem: simulation.findPlacementProblem,
-    preview: view.preview,
+    pickTower: (x, y) => view.pickTower(x, y, state.towers),
+    towers: () => state.towers,
+    findPlacementProblem: simulation.findPlacementProblem,
+    findBindingProblem: simulation.findBindingProblem,
+    previewTower: view.previewTower,
+    previewThread: view.previewThread,
     send,
   });
   const hud = createHud({
-    selectTower: placement.select,
+    findBindingProblem: simulation.findBindingProblem,
+    hold: hand.hold,
     startWave: () => send({ type: 'start-wave' }),
     restart: () => send({ type: 'restart' }),
   });
@@ -34,10 +39,10 @@ async function start(): Promise<void> {
   const frame = (now: number): void => {
     const alpha = stepper.advance(Math.max(0, now - previous) / 1000);
     previous = now;
-    if (state.phase === 'won' || state.phase === 'lost') placement.select(undefined);
-    placement.update();
+    if (state.phase === 'won' || state.phase === 'lost') hand.hold(undefined);
+    hand.update();
     // Its keys work from the first update on, so it waits for the loading screen.
-    if (ready) hud.update(state, placement.selected, placement.problem);
+    if (ready) hud.update(state, hand);
     view.render(state, alpha);
     requestAnimationFrame(frame);
   };

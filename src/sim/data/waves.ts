@@ -21,19 +21,19 @@ export interface Wave {
 export const gladeWaves: readonly Wave[] = [
   { strength: 1, bonus: 25, groups: [{ enemy: 'hollow', count: 6, gap: 2.6, delay: 0 }] },
   { strength: 1.2, bonus: 30, groups: [{ enemy: 'hollow', count: 10, gap: 2, delay: 0 }] },
-  { strength: 1.3, bonus: 30, groups: [{ enemy: 'hound', count: 10, gap: 1.3, delay: 0 }] },
+  { strength: 1.35, bonus: 30, groups: [{ enemy: 'hound', count: 10, gap: 1.3, delay: 0 }] },
   {
-    strength: 1.6,
+    strength: 1.7,
     bonus: 35,
     groups: [
       { enemy: 'hollow', count: 10, gap: 1.8, delay: 0 },
       { enemy: 'hound', count: 8, gap: 1.2, delay: 10 },
     ],
   },
-  { strength: 1.9, bonus: 40, groups: [{ enemy: 'hollow', count: 18, gap: 1.2, delay: 0 }] },
-  { strength: 2.2, bonus: 45, groups: [{ enemy: 'hound', count: 22, gap: 0.7, delay: 0 }] },
+  { strength: 2.1, bonus: 40, groups: [{ enemy: 'hollow', count: 18, gap: 1.2, delay: 0 }] },
+  { strength: 2.4, bonus: 45, groups: [{ enemy: 'hound', count: 22, gap: 0.7, delay: 0 }] },
   {
-    strength: 2.6,
+    strength: 2.9,
     bonus: 50,
     groups: [
       { enemy: 'hollow', count: 16, gap: 1.3, delay: 0 },
@@ -41,7 +41,7 @@ export const gladeWaves: readonly Wave[] = [
     ],
   },
   {
-    strength: 3.2,
+    strength: 3.6,
     bonus: 0,
     groups: [
       { enemy: 'hollow', count: 26, gap: 1, delay: 0 },

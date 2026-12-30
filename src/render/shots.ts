@@ -40,7 +40,7 @@ export function createShots(towers: TowersView, enemies: EnemiesView, effects: E
         if (!target || !tower) continue;
         let flight = flights.get(shot.id);
         if (!flight) {
-          const start = towers.muzzle(tower, new Vector3());
+          const start = towers.heart(tower, new Vector3());
           flight = {
             id: shot.id,
             position: start.clone(),

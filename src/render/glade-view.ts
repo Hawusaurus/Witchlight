@@ -14,22 +14,34 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import enemiesUrl from '../../assets/models/enemies.glb?url';
 import propsUrl from '../../assets/models/props.glb?url';
+import thornsUrl from '../../assets/models/thorns.glb?url';
 import towersUrl from '../../assets/models/towers.glb?url';
 import treesUrl from '../../assets/models/trees.glb?url';
-import { type GameEvent, gladeMap, type GroundPoint, type SimulationState, towers as towerData } from '../sim';
+import {
+  type Enemy,
+  type GameEvent,
+  gladeMap,
+  type GroundPoint,
+  type SimulationState,
+  type Tower,
+  towers as towerData,
+} from '../sim';
+import type { Thread } from '../ui/hand';
 import { createFireflies, createFog, createMist, createNightLights, createWatchers } from './atmosphere';
 import { createCamera, frameMap } from './camera';
 import { createEffects } from './effects';
 import { createEnemies, enemyLooks } from './enemies';
 import { createForest } from './forest';
 import { createFieldTexture, createGround } from './ground';
+import { createHedges } from './hedges';
 import { createLampLight } from './lamp-light';
 import { loadModels } from './models';
 import { createNoiseTexture } from './noise';
 import { palette } from './palette';
-import { pickGround } from './picking';
+import { pickGround, pickTower } from './picking';
 import { createResolutionControl } from './resolution';
 import { createShots } from './shots';
+import { createSpikes } from './spikes';
 import { createTerrain } from './terrain';
 import { createTowers, type Ghost } from './towers';
 import { createWitchlight } from './witchlight';
@@ -48,8 +60,12 @@ export interface GladeView {
   handle(event: GameEvent): void;
   /** The spot on the ground under a point of the window. */
   pick(clientX: number, clientY: number): GroundPoint | undefined;
+  /** The tower under a point of the window. */
+  pickTower(clientX: number, clientY: number, towers: readonly Tower[]): Tower | undefined;
   /** Shows a tower that is about to be placed, or hides it again. */
-  preview(ghost: Ghost | undefined): void;
+  previewTower(ghost: Ghost | undefined): void;
+  /** Shows a thread of light between a tower and the mouse, or hides it again. */
+  previewThread(thread: Thread | undefined): void;
   /** Draws the game. `alpha` is how far the next step has come, from 0 to 1. */
   render(state: SimulationState, alpha: number): void;
 }
@@ -61,7 +77,10 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  const [, models] = await Promise.all([renderer.init(), loadModels([treesUrl, propsUrl, enemiesUrl, towersUrl])]);
+  const [, models] = await Promise.all([
+    renderer.init(),
+    loadModels([treesUrl, propsUrl, enemiesUrl, towersUrl, thornsUrl]),
+  ]);
 
   const map = gladeMap;
   const terrain = createTerrain(map);
@@ -75,6 +94,8 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
   const surface = { light: lightPosition, lamps: lampLight.glow };
   const forest = createForest(map, terrain, models, surface);
   const towers = createTowers(terrain, models, surface);
+  const hedges = createHedges(terrain, models, surface);
+  const spikes = createSpikes(terrain, models, surface);
   const enemies = createEnemies(map, terrain, models, surface);
   const effects = createEffects(noise, lightPosition);
   const shots = createShots(towers, enemies, effects);
@@ -87,6 +108,8 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
     createGround(map, terrain, field, noise, lampLight.glow),
     forest.object,
     towers.object,
+    hedges.object,
+    spikes.object,
     enemies.object,
     effects.object,
     createMist(terrain, field, noise),
@@ -128,6 +151,31 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
   let pictures = 0;
   /** What the flame shows. It follows the rules a little later. */
   let burning = 1;
+  let thread: Thread | undefined;
+
+  /** A point of the window as the camera sees it, from -1 to 1. */
+  const toView = (clientX: number, clientY: number): readonly [number, number] => {
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    return [((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2];
+  };
+  const drawThread = (): void => {
+    if (!thread?.to) return effects.drawThread(undefined);
+    const { from, to, second, holds } = thread;
+    const end = second ? towers.heart(second, new Vector3()) : new Vector3(to.x, terrain.height(to.x, to.z) + 0.5, to.z);
+    const mood = holds ? 'holds' : second ? 'refused' : 'open';
+    effects.drawThread({ from: towers.heart(from, new Vector3()), to: end, mood });
+  };
+  const drawFlames = (walking: readonly Enemy[], alpha: number): void => {
+    const onEnemies = walking
+      .filter((enemy) => enemy.burning > 0)
+      .map((enemy) => {
+        const { x, y, z } = enemies.chest(enemy, alpha, spot);
+        const { height } = enemyLooks[enemy.kind];
+        return { id: enemy.id, x, y: y - height * 0.3, z: z + height * 0.4, size: height * 0.5, strength: Math.min(1, enemy.burning) };
+      });
+    effects.drawFlames([...onEnemies, ...hedges.flames]);
+  };
+
   return {
     handle(event) {
       switch (event.type) {
@@ -139,11 +187,25 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
         }
         case 'tower-fired':
           towers.recoil(event.tower.id);
-          effects.fire(towers.muzzle(event.tower, spot));
+          effects.fire(towers.heart(event.tower, spot));
           return;
+        case 'tower-struck':
+          towers.recoil(event.tower.id);
+          for (const enemy of event.enemies) {
+            spikes.shoot(enemy);
+            enemies.flash(enemy.id, 'thorns');
+            effects.strike(spot.set(enemy.x, terrain.height(enemy.x, enemy.z), enemy.z));
+          }
+          return;
+        case 'towers-bound': {
+          const [a, b] = event.binding.towers;
+          for (const { x, z } of hedges.cover(event.binding)) forest.clear(x, z, 0.7);
+          effects.bind(towers.heart(a, spot), towers.heart(b, new Vector3()));
+          return;
+        }
         case 'enemy-hit':
           shots.land(event.shot.id);
-          enemies.flash(event.enemy.id);
+          enemies.flash(event.enemy.id, 'light');
           effects.hit(enemies.chest(event.enemy, 1, spot));
           return;
         case 'enemy-fell':
@@ -158,10 +220,16 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
       }
     },
     pick(clientX, clientY) {
-      const { left, top, width, height } = canvas.getBoundingClientRect();
-      return pickGround(camera, terrain, ((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2);
+      return pickGround(camera, terrain, ...toView(clientX, clientY));
     },
-    preview: towers.preview,
+    pickTower(clientX, clientY, standing) {
+      return pickTower(camera, terrain, standing, ...toView(clientX, clientY));
+    },
+    previewTower: towers.preview,
+    previewThread(next) {
+      thread = next;
+      towers.reach(next?.from, next?.partners ?? []);
+    },
     render(state, alpha) {
       const now = performance.now();
       const elapsed = (now - previous) / 1000;
@@ -174,10 +242,13 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
 
       burning += (state.light / state.fullLight - burning) * Math.min(1, elapsed * 3);
       witchlight.setStrength(burning < 0.005 ? 0 : burning);
-      const { lampsChanged, standingChanged } = towers.update(state.towers, now / 1000);
-      if (lampsChanged) lampLight.update(towers.lamps);
-      if (standingChanged) witchlight.light.shadow.needsUpdate = true;
+      const changes = [towers.update(state.towers, now / 1000), hedges.update(state.bindings, now / 1000)];
+      if (changes.some(({ lampsChanged }) => lampsChanged)) lampLight.update([...towers.lamps, ...hedges.lamps]);
+      if (changes.some(({ standingChanged }) => standingChanged)) witchlight.light.shadow.needsUpdate = true;
+      spikes.update(now / 1000);
       enemies.update(state.enemies, alpha, now / 1000);
+      drawFlames(state.enemies, alpha);
+      drawThread();
       shots.update(state, alpha);
 
       if (pictures % MEASURE_EVERY !== 0) {

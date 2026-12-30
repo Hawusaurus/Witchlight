@@ -224,6 +224,7 @@
 .hud-cards {
   display: flex;
   gap: 1.2em;
+  isolation: isolate;
 }
 
 .hud button {
@@ -280,6 +281,12 @@
   transform: translateY(-0.55em);
 }
 
+/* The glow of a card stays behind the other cards. */
+.hud .hud-card[aria-pressed='true'],
+.hud .is-inviting .is-thread {
+  z-index: -1;
+}
+
 .hud-card[aria-pressed='true'] .hud-frame-lit {
   opacity: 1;
 }
@@ -297,14 +304,70 @@
   opacity: 1;
 }
 
-.hud-lantern {
+/* The action between towers is round, and stands a little apart. */
+.hud .is-thread {
+  width: 8.6em;
+  margin-left: 0.8em;
+}
+
+.is-thread .hud-drawing {
+  left: 1.3em;
+  top: 1.35em;
+  width: 6em;
+}
+
+.is-thread .hud-card-name {
+  bottom: 2.05em;
+}
+
+.is-thread .hud-price {
+  bottom: 1.2em;
+}
+
+.hud .is-thread .hud-key {
+  right: 0.55em;
+  top: 0.7em;
+}
+
+.is-thread .hud-card-glow {
+  inset: -3.6em;
+  background:
+    radial-gradient(closest-side at 42% 50%, rgb(180 140 255 / 0.6), rgb(180 140 255 / 0.3) 60%, transparent),
+    radial-gradient(closest-side at 58% 50%, rgb(89 242 180 / 0.5), rgb(89 242 180 / 0.25) 60%, transparent);
+}
+
+/* Until the first two towers are bound, a light runs along the thread whenever that is possible. */
+.hud-spark {
+  position: absolute;
+  left: 1.3em;
+  top: 1.35em;
+  width: 1.6em;
+  height: 1.6em;
+  margin: -0.8em;
+  background: radial-gradient(closest-side, #fff 18%, rgb(255 243 200 / 0.7) 34%, rgb(255 179 220 / 0.25) 60%, transparent);
+  opacity: 0;
+}
+
+.is-inviting .hud-spark {
+  animation: hud-run 3.2s ease-in-out infinite;
+}
+
+.is-inviting .is-thread .hud-frame-lit {
+  opacity: 0.3;
+}
+
+.is-inviting .is-thread .hud-card-glow {
+  animation: hud-breathe 1.6s ease-in-out infinite alternate;
+}
+
+.hud-drawing {
   position: absolute;
   left: 0.5em;
   top: 0.55em;
   width: 6.8em;
 }
 
-.hud-lantern-lit {
+.hud-lit {
   transition: opacity 0.25s ease-out;
 }
 
@@ -353,15 +416,30 @@
   top: 0.85em;
 }
 
-.hud-card.is-too-expensive .hud-lantern {
+.hud-card.is-muted .hud-drawing {
   opacity: 0.6;
 }
 
-.hud-card.is-too-expensive .hud-lantern-lit {
+.hud-card.is-muted .hud-lit {
   opacity: 0;
 }
 
-.hud-card.is-too-expensive .hud-card-name {
+.hud-rose,
+.hud-thread {
+  transition:
+    filter 0.25s ease-out,
+    opacity 0.25s ease-out;
+}
+
+.hud-card.is-muted .hud-rose {
+  filter: brightness(0.5) saturate(0.7) hue-rotate(-35deg);
+}
+
+.hud-card.is-muted .hud-thread {
+  opacity: 0.3;
+}
+
+.hud-card.is-muted .hud-card-name {
   color: #86a79d;
 }
 
@@ -383,6 +461,10 @@
 
 .hud-help.is-on {
   opacity: 1;
+}
+
+.is-inviting .hud-help {
+  opacity: 0.85;
 }
 
 .hud-help.is-problem {
@@ -635,6 +717,43 @@
   }
 }
 
+/* The thread of the Bind card, from the rose to the lantern. */
+@keyframes hud-run {
+  0%,
+  8% {
+    transform: translate(0.4em, 2.45em) scale(0.4);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(0.87em, 3.13em);
+    opacity: 1;
+  }
+  27% {
+    transform: translate(1.58em, 3.25em);
+  }
+  36% {
+    transform: translate(2.32em, 3.05em);
+  }
+  46% {
+    transform: translate(3em, 2.6em) scale(1.5);
+  }
+  56% {
+    transform: translate(3.68em, 3.05em);
+  }
+  65% {
+    transform: translate(4.42em, 3.25em);
+  }
+  74% {
+    transform: translate(5.13em, 3.13em);
+    opacity: 1;
+  }
+  84%,
+  100% {
+    transform: translate(5.6em, 2.45em) scale(0.4);
+    opacity: 0;
+  }
+}
+
 @keyframes hud-breathe {
   from {
     opacity: 0.25;
@@ -646,6 +765,7 @@
 
 /* Things still appear and breathe, but nothing moves. */
 @media (prefers-reduced-motion: reduce) {
+  .is-inviting .hud-spark,
   .hud-ending.is-on .hud-smoke {
     animation: none;
   }

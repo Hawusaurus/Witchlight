@@ -1,17 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { enemies } from './data/enemies';
+import { bindings } from './data/bindings';
+import { enemies, type EnemyKind } from './data/enemies';
 import { towers } from './data/towers';
+import type { Wave } from './data/waves';
 import { gladeMap } from './maps/glade';
 import { createPath } from './path';
 import {
-  type Command,
+  BINDING_GROWTH_SECONDS,
   createSimulation,
   FULL_LIGHT,
-  type GameEvent,
   type Simulation,
+  type SimulationOptions,
   START_MOTES,
   STEP_SECONDS,
 } from './simulation';
+import type { Command, GameEvent } from './state';
+import { acrossPath, findSpots, playNight, type Wish } from './test-player';
 
 const MINUTE = 60 / STEP_SECONDS;
 /** Beside the first bend of the path. */
@@ -22,37 +26,29 @@ function run(simulation: Simulation, steps: number, until?: () => boolean): void
   for (let i = 0; i < steps && !until?.(); i += 1) simulation.step();
 }
 
-/** Plays a whole night and spends every mote on the spots that see the most of the path. */
-function playNight(seed: number, choose: (rank: number, count: number) => boolean) {
-  const simulation = createSimulation(seed);
-  const { state } = simulation;
-  const path = createPath(gladeMap.path);
-  const { range, cost } = towers.lantern;
-  const spots: { x: number; z: number; view: number }[] = [];
-  for (let x = -22; x <= 22; x += 1) {
-    for (let z = -13; z <= 13; z += 1) {
-      let view = 0;
-      for (let along = 0; along < path.length; along += 0.5) {
-        const at = path.at(along);
-        if (Math.hypot(at.x - x, at.z - z) <= range) view += 1;
-      }
-      if (!simulation.findPlacementProblem('lantern', x, z)) spots.push({ x, z, view });
-    }
-  }
-  spots.sort((a, b) => b.view - a.view);
-  const wanted = spots.filter((_, rank) => choose(rank, spots.length));
-  run(simulation, 30 * MINUTE, () => {
-    while (state.motes >= cost && state.phase !== 'won' && state.phase !== 'lost') {
-      const spot = wanted.find(({ x, z }) => !simulation.findPlacementProblem('lantern', x, z));
-      if (!spot) break;
-      simulation.send(place(spot.x, spot.z));
-      simulation.step();
-    }
-    if (state.phase === 'building') simulation.send({ type: 'start-wave' });
-    return state.phase === 'won' || state.phase === 'lost';
-  });
-  return state;
+/** A quiet stretch of the path, and one spot on each side of it. */
+const CROSSING = 22;
+const [LEFT, RIGHT] = acrossPath(CROSSING);
+
+/** A wave of enemies that are too strong to fall. */
+const practice = (enemy: EnemyKind, count: number): Wave => ({
+  strength: 100,
+  bonus: 0,
+  groups: [{ enemy, count, gap: 1, delay: 0 }],
+});
+
+/** A simulation with a Lantern and a Thorn on both sides of the path, and the motes to bind them. */
+function createPair(options: SimulationOptions = {}): Simulation {
+  const simulation = createSimulation(1, { motes: 1000, ...options });
+  simulation.send({ type: 'place-tower', tower: 'lantern', ...LEFT });
+  simulation.send({ type: 'place-tower', tower: 'thorn', ...RIGHT });
+  simulation.step();
+  return simulation;
 }
+const idsOf = ({ state }: Simulation): readonly [number, number] => {
+  const [a, b] = state.towers;
+  return [a?.id ?? -1, b?.id ?? -1];
+};
 
 describe('building', () => {
   it('places a tower for its price', () => {
@@ -141,6 +137,100 @@ describe('towers', () => {
   });
 });
 
+describe('the Thorn', () => {
+  it('scratches everything that comes close, and slows it down', () => {
+    const struck: number[] = [];
+    const walk = (tower: Command | undefined) => {
+      const simulation = createSimulation(1, {
+        waves: [practice('hollow', 3)],
+        onEvent: (event) => event.type === 'tower-struck' && struck.push(event.enemies.length),
+      });
+      if (tower) simulation.send(tower);
+      simulation.send({ type: 'start-wave' });
+      run(simulation, 22 / STEP_SECONDS);
+      return simulation.state.enemies[0];
+    };
+    const free = walk(undefined);
+    const slowed = walk({ type: 'place-tower', tower: 'thorn', ...LEFT });
+    expect(Math.max(...struck)).toBe(3);
+    expect(slowed?.health).toBeLessThan(free?.health ?? 0);
+    expect(slowed?.distance).toBeLessThan((free?.distance ?? 0) - 1);
+  });
+});
+
+describe('binding', () => {
+  it('ties a Thorn and a Lantern together, from either end', () => {
+    for (const turned of [false, true]) {
+      const simulation = createPair();
+      const [lantern, thorn] = idsOf(simulation);
+      const { motes } = simulation.state;
+      simulation.send({ type: 'bind-towers', from: turned ? thorn : lantern, to: turned ? lantern : thorn });
+      simulation.step();
+      expect(simulation.state.bindings).toMatchObject([{ kind: 'brambles', towers: [{ id: thorn }, { id: lantern }] }]);
+      expect(simulation.state.motes).toBe(motes - bindings.brambles.cost);
+    }
+  });
+
+  it('explains why towers cannot be bound', () => {
+    const problemOf = (first: Command, second: Command, motes = 1000) => {
+      const simulation = createSimulation(1, { motes });
+      simulation.send(first);
+      simulation.send(second);
+      simulation.step();
+      expect(simulation.state.towers).toHaveLength(2);
+      return simulation.findBindingProblem(...idsOf(simulation));
+    };
+    const build = (tower: 'lantern' | 'thorn', { x, z }: { x: number; z: number }): Command => ({
+      type: 'place-tower',
+      tower,
+      x,
+      z,
+    });
+    const far = acrossPath(34);
+    expect(problemOf(build('lantern', LEFT), build('thorn', RIGHT))).toBeUndefined();
+    expect(problemOf(build('lantern', LEFT), build('lantern', RIGHT))).toBe('kind');
+    expect(problemOf(build('lantern', LEFT), build('thorn', far[1]))).toBe('far');
+    expect(problemOf(build('lantern', LEFT), build('thorn', acrossPath(CROSSING + 2.5)[0]))).toBe('path');
+    expect(problemOf(build('lantern', LEFT), build('thorn', RIGHT), 120)).toBe('motes');
+  });
+
+  it('ties every tower only once', () => {
+    const simulation = createPair();
+    const [lantern, thorn] = idsOf(simulation);
+    simulation.send({ type: 'bind-towers', from: lantern, to: thorn });
+    simulation.send({ type: 'bind-towers', from: thorn, to: lantern });
+    simulation.step();
+    expect(simulation.state.bindings).toHaveLength(1);
+    expect(simulation.findBindingProblem(lantern, thorn)).toBe('bound');
+  });
+
+  it('burns and slows everything that pushes through the brambles', () => {
+    const waves = [practice('hollow', 1)];
+    const walk = (bound: boolean) => {
+      const simulation = createPair({ waves });
+      const [from, to] = idsOf(simulation);
+      if (bound) simulation.send({ type: 'bind-towers', from, to });
+      run(simulation, BINDING_GROWTH_SECONDS / STEP_SECONDS + 2);
+      simulation.send({ type: 'start-wave' });
+      let burned = 0;
+      let steps = 0;
+      run(simulation, MINUTE, () => {
+        const [enemy] = simulation.state.enemies;
+        if (enemy && enemy.burning > 0) burned += STEP_SECONDS;
+        steps += 1;
+        return (enemy?.distance ?? 0) > CROSSING + 8;
+      });
+      return { burned, steps, health: simulation.state.enemies[0]?.health ?? 0 };
+    };
+    const [free, caught] = [walk(false), walk(true)];
+    const { wall } = bindings.brambles;
+    expect(free.burned).toBe(0);
+    expect(caught.burned).toBeGreaterThan(wall.afterburn);
+    expect(caught.steps).toBeGreaterThan(free.steps);
+    expect(free.health - caught.health).toBeGreaterThan(wall.burn * wall.afterburn);
+  });
+});
+
 describe('restart', () => {
   it('starts the night over', () => {
     const simulation = createSimulation(1);
@@ -156,28 +246,36 @@ describe('restart', () => {
       motes: START_MOTES,
       enemies: [],
       towers: [],
+      bindings: [],
       shots: [],
     });
   });
 });
 
 describe('fairness of the night', () => {
+  const spots = findSpots('lantern');
+  /** Builds Lanterns only, on the spots from this share of the ranking on. */
+  const lanterns = (from: number): readonly Wish[] =>
+    spots.slice(Math.floor(spots.length * from)).map((at) => ({ build: 'lantern', at }));
+  const bound: readonly Wish[] = [
+    { build: 'lantern', at: LEFT },
+    { build: 'thorn', at: RIGHT },
+    { bind: [LEFT, RIGHT] },
+  ];
+
   it('always goes the same way for the same seed and commands', () => {
-    const night = () => JSON.stringify(playNight(7, (rank) => rank % 3 === 0));
+    const night = () => JSON.stringify(playNight(7, [...bound, ...lanterns(0.3)]));
     expect(night()).toBe(night());
   });
 
-  it.each([1, 2, 3])('can be won with well placed towers (seed %i)', (seed) => {
-    expect(playNight(seed, () => true).phase).toBe('won');
-  });
-
-  it.each([1, 2, 3])('does not go by without a loss when the towers are only so-so (seed %i)', (seed) => {
-    const { phase, light } = playNight(seed, (rank, count) => rank > count * 0.6);
+  it.each([1, 2, 3])('can be won with well placed Lanterns, but not without a loss (seed %i)', (seed) => {
+    const { phase, light } = playNight(seed, lanterns(0));
     expect(phase).toBe('won');
     expect(light).toBeLessThan(FULL_LIGHT);
   });
 
-  it.each([1, 2, 3])('is lost with badly placed towers (seed %i)', (seed) => {
-    expect(playNight(seed, (rank, count) => rank > count * 0.8).phase).toBe('lost');
+  it.each([1, 2, 3])('is lost with so-so Lanterns, and won when one of them is bound (seed %i)', (seed) => {
+    expect(playNight(seed, lanterns(0.35)).phase).toBe('lost');
+    expect(playNight(seed, [...bound, ...lanterns(0.35)]).phase).toBe('won');
   });
 });

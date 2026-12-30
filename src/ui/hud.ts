@@ -1,28 +1,75 @@
-import { type PlacementProblem, type SimulationState, type TowerKind, towers } from '../sim';
+import {
+  type Binding,
+  type BindingKind,
+  type BindingProblem,
+  bindings,
+  findBinding,
+  type PlacementProblem,
+  type SimulationState,
+  type TowerKind,
+  towers,
+} from '../sim';
+import {
+  createAshes,
+  createBranches,
+  createColors,
+  createFlame,
+  createFlourish,
+  createFrame,
+  createKnot,
+  createLantern,
+  createMote,
+  createRing,
+  createThorn,
+  createWreath,
+  drawing,
+  shape,
+  svg,
+} from './drawings';
+import type { Hand, Tool } from './hand';
 import './hud.css';
 
 export interface HudActions {
-  /** Picks a tower to place, or puts it away with undefined. */
-  selectTower(kind: TowerKind | undefined): void;
+  /** Puts a tool into the player's hand, or takes it away with undefined. */
+  hold(tool: Tool | undefined): void;
   startWave(): void;
   restart(): void;
+  /** Why these towers cannot be bound, or undefined if they can. */
+  findBindingProblem(from: number, to: number): BindingProblem | undefined;
 }
+
+type HandView = Pick<Hand, 'tool' | 'problem'>;
 
 export interface Hud {
   /** Call once per frame. Changes the page only where something changed. */
-  update(state: SimulationState, selected: TowerKind | undefined, problem: PlacementProblem | undefined): void;
+  update(state: SimulationState, hand: HandView): void;
 }
 
-const HELP = 'Click beside the path to place it. Right-click to cancel';
+/** Why the tool in hand does not work where the mouse is. Once the game is over the ending says it all. */
+const problemTexts = {
+  tower: {
+    path: 'Not on the path',
+    forest: 'Too deep in the forest',
+    altar: 'Too close to the Witchlight',
+    tower: 'Too close to another tower',
+    motes: 'Not enough motes',
+    over: '',
+  },
+  thread: {
+    kind: 'These two do not go together',
+    bound: 'This tower is already bound',
+    far: 'Too far apart',
+    path: 'The thread has to cross the path',
+    altar: 'Too close to the Witchlight',
+    tower: 'Another tower is in the way',
+    motes: 'Not enough motes',
+    over: '',
+  },
+} as const satisfies { tower: Record<PlacementProblem, string>; thread: Record<BindingProblem, string> };
 
-/** Once the game is over the ending says it all. */
-const problemTexts: Readonly<Record<PlacementProblem, string>> = {
-  path: 'Not on the path',
-  forest: 'Too deep in the forest',
-  altar: 'Too close to the Witchlight',
-  tower: 'Too close to another tower',
-  motes: 'Not enough motes',
-  over: '',
+/** What screen readers hear when two towers have been bound. */
+const bindingNews: Readonly<Record<BindingKind, string>> = {
+  brambles: 'Burning brambles grow between the two towers',
 };
 
 const endings = {
@@ -46,17 +93,6 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 // Building the page
 // ---------------------------------------------------------------------------
 
-function svg<K extends keyof SVGElementTagNameMap>(
-  name: K,
-  attributes: Record<string, string | number>,
-  ...children: SVGElement[]
-): SVGElementTagNameMap[K] {
-  const element = document.createElementNS('http://www.w3.org/2000/svg', name);
-  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
-  element.append(...children);
-  return element;
-}
-
 function html<K extends keyof HTMLElementTagNameMap>(
   name: K,
   className: string,
@@ -67,12 +103,6 @@ function html<K extends keyof HTMLElementTagNameMap>(
   element.append(...children);
   return element;
 }
-
-/** A drawing that only decorates. */
-const drawing = (className: string, viewBox: string, ...children: SVGElement[]): SVGElement =>
-  svg('svg', { viewBox, class: className, 'aria-hidden': 'true' }, ...children);
-
-const shape = (d: string, fill: string, className = ''): SVGElement => svg('path', { d, fill, class: className });
 
 /** Text for screen readers only. */
 const spoken = (text: string): HTMLElement => html('span', 'hud-spoken', text);
@@ -102,281 +132,6 @@ function watch<T>(change: (value: T, before: T | undefined) => void): (value: T)
     known = { value };
     change(value, before);
   };
-}
-
-// ---------------------------------------------------------------------------
-// Drawing
-// ---------------------------------------------------------------------------
-
-/** A point on a stroke, and how wide the stroke is there. */
-type Point = readonly [x: number, y: number, width: number];
-
-const SMOOTHNESS = 9;
-
-/** Outline of a brush stroke that swells and tapers along the way, like the letters of the title. */
-function brush(...points: readonly Point[]): string {
-  const at = (index: number): Point => points[Math.max(0, Math.min(points.length - 1, index))] ?? [0, 0, 0];
-  const length = ([ax, ay]: Point, [bx, by]: Point): number => Math.hypot(bx - ax, by - ay) || 1;
-  // The direction in a point leans towards the closer neighbour, so that tight curls stay clean.
-  const slope = (index: number, axis: 0 | 1 | 2): number => {
-    const [a, b, c] = [at(index - 1), at(index), at(index + 1)];
-    const [before, after] = [length(a, b), length(b, c)];
-    return (((b[axis] - a[axis]) / before) * after + ((c[axis] - b[axis]) / after) * before) / (before + after);
-  };
-  const line = Array.from({ length: (points.length - 1) * SMOOTHNESS + 1 }, (_, step): Point => {
-    const index = Math.min(Math.floor(step / SMOOTHNESS), points.length - 2);
-    const t = step / SMOOTHNESS - index;
-    const [from, to] = [at(index), at(index + 1)];
-    const span = length(from, to);
-    const mix = (axis: 0 | 1 | 2): number =>
-      from[axis] * (2 * t ** 3 - 3 * t ** 2 + 1) +
-      to[axis] * (3 * t ** 2 - 2 * t ** 3) +
-      (slope(index, axis) * (t ** 3 - 2 * t ** 2 + t) + slope(index + 1, axis) * (t ** 3 - t ** 2)) * span;
-    return [mix(0), mix(1), Math.max(0, mix(2))];
-  });
-  const edge = (side: 1 | -1): string[] =>
-    line.map(([x, y, width], index) => {
-      const [a, b] = [line[Math.max(0, index - 1)], line[Math.min(line.length - 1, index + 1)]];
-      if (!a || !b) return '';
-      const reach = (width / 2 / length(a, b)) * side;
-      return `${(x - (b[1] - a[1]) * reach).toFixed(2)} ${(y + (b[0] - a[0]) * reach).toFixed(2)}`;
-    });
-  return `M${[...edge(1), ...edge(-1).reverse()].join('L')}Z`;
-}
-
-/** A thorn that grows from a twig and bends a little. The angle is in degrees, 0 points right and 90 down. */
-function thorn(x: number, y: number, angle: number, size: number): string {
-  const [dx, dy] = [Math.cos((angle * Math.PI) / 180) * size, Math.sin((angle * Math.PI) / 180) * size];
-  return brush(
-    [x, y, size * 0.5], [x + dx * 0.5 - dy * 0.08, y + dy * 0.5 + dx * 0.08, size * 0.24], [x + dx, y + dy, 0],
-  );
-}
-
-/** Twigs with a soft shadow below them and light on their upper edge. */
-const createTwigs = (d: string, fill: string): SVGElement =>
-  svg(
-    'g',
-    {},
-    svg('path', { d, fill: '#01060a', opacity: 0.6, transform: 'translate(0.3 1)' }),
-    svg('path', { d, fill: '#b4ffde', opacity: 0.8, transform: 'translate(-0.1 -0.45)' }),
-    shape(d, fill),
-  );
-
-/** Dark glass between four twigs that cross at the corners. Ten units are one em. */
-function createFrame(width: number, height: number): SVGElement {
-  const top: Point[] = [
-    [8.6, 10, 0],
-    [5, 9.4, 0.8],
-    [3.4, 6, 1.3],
-    [6.4, 2.6, 1.7],
-    [14, 1.6, 1.9],
-    [width * 0.4, 0.4, 1.2],
-    [width * 0.72, 1.7, 1.7],
-    [width - 4, 0.6, 1.3],
-    [width + 5, -3, 0],
-  ];
-  const side: Point[] = [
-    [width - 0.4, -5.5, 0],
-    [width + 0.5, 3, 1.4],
-    [width - 0.9, height * 0.38, 1.7],
-    [width + 0.4, height * 0.7, 1.2],
-    [width - 0.6, height + 3.5, 0],
-  ];
-  const turned = (points: readonly Point[]): Point[] => points.map(([x, y, w]) => [width - x, height - y, w]);
-  const twigs = [
-    brush(...top),
-    brush(...side),
-    brush(...turned(top)),
-    brush(...turned(side)),
-    thorn(width * 0.3, 0.8, -62, 5),
-    thorn(width * 0.8, 1.4, -118, 4.4),
-    thorn(width * 0.7, height - 0.8, 118, 5),
-    thorn(width * 0.2, height - 1.4, 62, 4.4),
-    thorn(width - 0.6, height * 0.45, 28, 4.2),
-    thorn(0.6, height * 0.55, 208, 4.2),
-  ].join('');
-  const corners = [
-    [0.4, 2.6],
-    [width * 0.4, 0.6],
-    [width - 0.2, 1.4],
-  ] as const;
-  const glass = `M${[...corners, ...corners.map(([x, y]) => [width - x, height - y])].map(String).join('L')}Z`;
-  return drawing(
-    'hud-frame',
-    `0 0 ${width} ${height}`,
-    shape(glass, 'url(#hud-glass)'),
-    shape(glass, 'url(#hud-sheen)'),
-    createTwigs(twigs, 'url(#hud-twig)'),
-    shape(twigs, 'url(#hud-twig-lit)', 'hud-frame-lit'),
-  );
-}
-
-/** Two twigs that grow out of a small light, to go below a line of text. */
-function createFlourish(): SVGElement {
-  const twigs = [1, -1].flatMap((side) => {
-    const x = (distance: number): number => 100 + distance * side;
-    return [
-      brush(
-        [x(6), 5.4, 0], [x(18), 7.4, 1.7], [x(44), 5, 1.4], [x(72), 6.6, 1.1], [x(88), 4.4, 0.9], [x(94), 7, 0.8],
-        [x(90), 9.8, 0.6], [x(86.6), 7.8, 0],
-      ),
-      thorn(x(33), 6, 90 - 28 * side, 4.4),
-      thorn(x(58), 5.6, -90 + 30 * side, 4),
-    ];
-  });
-  const light = 'M100 0.8C101 3.6 102.6 4.8 104 6.4C102.6 8.2 101 9.8 100 12.6C99 9.8 97.4 8.2 96 6.4C97.4 4.8 99 3.6 100 0.8Z';
-  return drawing(
-    'hud-flourish',
-    '0 0 200 14',
-    createTwigs(twigs.join(''), 'url(#hud-twig)'),
-    shape(light, '#ffe7a6', 'hud-flourish-light'),
-  );
-}
-
-/** What is left of the fire: burnt twigs, a last glow and smoke. */
-const createAshes = (): SVGElement[] => [
-  drawing(
-    'hud-smoke',
-    '0 0 80 100',
-    shape(brush(
-      [41, 80, 0], [45, 69, 1.4], [36, 56, 2.8], [44, 41, 3.6], [35, 26, 2.8], [42, 11, 1.8], [51, 6, 1],
-      [55, 11, 0.6], [51, 14, 0],
-    ), 'url(#hud-smoke)'),
-    shape(brush(
-      [38, 80, 0], [31, 71, 1], [33, 61, 1.7], [24, 50, 1.9], [28, 38, 1.2], [23, 29, 0.6], [18.6, 32, 0],
-    ), 'url(#hud-smoke)'),
-  ),
-  drawing(
-    'hud-ashes',
-    '0 0 80 100',
-    createTwigs(
-      [
-        brush([8, 97, 0], [24, 92.6, 5], [46, 87, 4.2], [68, 76, 0]),
-        brush([73, 98, 0], [56, 92.6, 5.2], [36, 88, 4.4], [13, 75, 0]),
-        brush([40, 99, 5], [42, 88, 4], [36, 70, 0]),
-        thorn(24, 81, -80, 7),
-        thorn(57, 81.6, -84, 7),
-      ].join(''),
-      '#38505d',
-    ),
-  ),
-  drawing(
-    'hud-embers',
-    '0 0 80 100',
-    svg('circle', { cx: 41, cy: 88, r: 15, fill: 'url(#hud-ember)' }),
-    shape('M35 88.4C38 86.6 43 86.4 46.6 88C43.6 90.4 38 90.6 35 88.4Z', '#ff8a5a'),
-  ),
-];
-
-/** The flame of the small app icon, build/icon.svg#small. */
-const createFlame = (): SVGElement =>
-  drawing(
-    'hud-flame',
-    '232 150 560 720',
-    shape(
-      'M512 856C364 856 278 762 284 646C288 548 360 500 356 402C354 366 344 346 316 322C402 326 446 384 448 470C492 396 452 316 494 238C526 180 594 160 664 196C612 204 594 240 608 296C626 366 690 420 700 506C716 484 722 458 716 430C756 494 752 580 742 654C728 772 646 856 512 856Z',
-      'url(#hud-flame-outer)',
-    ),
-    shape(
-      'M513 832C396 832 324 756 330 660C334 590 396 548 404 476C424 506 430 536 426 574C500 482 480 400 512 300C522 268 536 250 560 238C548 290 566 338 596 390C634 456 660 516 650 594C670 584 682 566 688 540C704 602 700 642 692 686C678 772 612 832 513 832Z',
-      '#a6ffdb',
-    ),
-    shape(
-      'M514 806C424 806 372 748 378 676C384 604 456 578 482 500C492 470 494 446 490 414C552 474 584 534 594 598C608 590 616 580 622 566C642 612 648 644 642 684C634 758 584 806 514 806Z',
-      'url(#hud-flame-core)',
-    ),
-  );
-
-/** A mote of light with the trail it leaves in the air. */
-const createMote = (): SVGElement =>
-  drawing(
-    'hud-mote',
-    '0 0 20 20',
-    svg('circle', { cx: 10, cy: 10, r: 10, fill: 'url(#hud-mote-halo)' }),
-    shape(brush(
-      [12, 9, 3], [14.6, 12, 2.2], [12.4, 16, 1.6], [7.4, 16.4, 1.1], [4, 12.6, 0.7], [4.4, 8, 0],
-    ), '#ffc860'),
-    svg('circle', { cx: 11, cy: 8.8, r: 3.7, fill: '#fff4d0' }),
-  );
-
-/** The Lantern: a crooked post with a light on its hook. */
-function createLantern(): SVGElement {
-  const post = [
-    brush(
-      [25, 63, 10], [26, 55, 6.6], [21.5, 43, 5.6], [24.5, 30, 5], [23, 19, 4.8], [28, 9.6, 4.6], [39, 6, 4],
-      [49, 9, 3], [52, 14.6, 1.8], [48.6, 17.6, 1], [46.4, 14.8, 0],
-    ),
-    brush([24, 25, 3.6], [18, 19, 2.4], [15.6, 12, 1.4], [18, 7.6, 0]),
-    brush([26, 58, 5], [33, 61, 3], [40, 63.4, 0]),
-    brush([24, 59, 5], [16, 61.6, 3], [10, 64, 0]),
-    thorn(22, 45, 205, 6.4),
-    thorn(38, 6, -70, 5.6),
-    thorn(25.6, 34, -20, 5),
-  ].join('');
-  // The side that the lantern shines on.
-  const shine = [
-    brush([28.4, 55, 0], [27.6, 50, 1], [24, 43, 1.3], [26.6, 34, 1.1], [26.4, 28, 0]),
-    brush([26, 24, 0], [25.2, 18, 1], [29.4, 11.6, 1.5], [36, 8.4, 1.2], [44, 8.6, 0]),
-    brush([31, 60, 0], [34, 60.8, 0.7], [38, 62.4, 0]),
-  ].join('');
-  const fire = 'M50.6 34.4C52 38 55 40 54.6 43.6C54.2 46.4 52.6 47.6 50.4 47.6C48 47.6 46.4 46 46.4 43.6C46.4 40.6 49.6 38.6 50.6 34.4Z';
-  const cap = 'M50.4 21.4C53 24 60.6 25.6 63.4 31.4C55 29.8 46 29.8 37.6 31.4C40.4 25.6 47.8 24 50.4 21.4Z';
-  const glass = 'M40.6 31.4C46 30.4 55 30.4 60.4 31.4C61.6 37 60.6 43 58 48.4H43C40.4 43 39.4 37 40.6 31.4Z';
-  const cage = [
-    brush([41, 30.6, 1.6], [40.2, 38, 1.7], [43.2, 48.8, 1.6]),
-    brush([60, 30.6, 1.6], [60.8, 38, 1.7], [57.8, 48.8, 1.6]),
-    'M41.2 47.6H59.8L58 52.2C53 53.4 48 53.4 43 52.2Z',
-    brush([50.5, 52, 2.6], [50.5, 55, 1.4], [51.4, 58, 0]),
-  ].join('');
-  return drawing(
-    'hud-lantern',
-    '0 0 76 66',
-    svg('ellipse', { cx: 28, cy: 62.4, rx: 24, ry: 3.4, fill: '#02070a', opacity: 0.6 }),
-    svg('circle', { cx: 50.5, cy: 40, r: 26, fill: 'url(#hud-lantern-halo)', class: 'hud-lantern-lit' }),
-    shape(post, 'url(#hud-bark)'),
-    shape(shine, '#a5f0c8', 'hud-lantern-lit'),
-    svg('circle', { cx: 50.6, cy: 19.6, r: 1.9, fill: 'none', stroke: '#3c7d78', 'stroke-width': 1.1 }),
-    shape(glass, '#0a2226'),
-    shape(glass, 'url(#hud-lantern-glass)', 'hud-lantern-lit'),
-    shape(fire, '#fffdf0', 'hud-lantern-lit'),
-    shape(cage, 'url(#hud-iron)'),
-    shape(cap, 'url(#hud-iron)'),
-    shape(brush([39, 30.6, 0], [50.4, 29.4, 0.9], [62, 30.6, 0]), '#ffd27a', 'hud-lantern-lit'),
-  );
-}
-
-/** Colours that several drawings share. */
-function createColors(): SVGElement {
-  type Stops = readonly (readonly [offset: number, color: string, opacity?: number])[];
-  const stops = (list: Stops): SVGElement[] =>
-    list.map(([offset, color, opacity = 1]) => svg('stop', { offset, 'stop-color': color, 'stop-opacity': opacity }));
-  const down = (id: string, ...list: Stops): SVGElement =>
-    svg('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, ...stops(list));
-  const right = (id: string, ...list: Stops): SVGElement => svg('linearGradient', { id }, ...stops(list));
-  const round = (id: string, ...list: Stops): SVGElement => svg('radialGradient', { id }, ...stops(list));
-  const sheen = stops([[0, '#4fd9ab', 0.16], [1, '#4fd9ab', 0]]);
-  return svg(
-    'svg',
-    { class: 'hud-colors', 'aria-hidden': 'true' },
-    down('hud-glass', [0, '#0a1d22', 0.86], [1, '#040b10', 0.92]),
-    svg('radialGradient', { id: 'hud-sheen', cx: 0.5, cy: 0, r: 0.9 }, ...sheen),
-    down('hud-twig', [0, '#4db898'], [1, '#1f6a68']),
-    down('hud-twig-lit', [0, '#c4ffe2'], [1, '#59f2b4']),
-    right('hud-shade', [0, '#040b10', 0.92], [0.6, '#040b10', 0.8], [1, '#040b10', 0]),
-    right('hud-branch', [0, '#4db898'], [0.5, '#37998a'], [1, '#1f6a68']),
-    round('hud-disc', [0, '#12433f'], [0.6, '#08201f'], [1, '#040d11']),
-    right('hud-light', [0, '#c4ffe2'], [0.35, '#59f2b4'], [1, '#1fae9c']),
-    right('hud-light-low', [0, '#ffd9a0'], [0.4, '#ff7a4a'], [1, '#ff4a2e']),
-    down('hud-flame-outer', [0, '#7dffd2'], [0.5, '#35e6b4'], [1, '#12b5a0']),
-    down('hud-flame-core', [0, '#ffffff'], [1, '#ffe7a6']),
-    round('hud-mote-halo', [0, '#ffe7a6', 0.75], [0.45, '#ffc860', 0.28], [1, '#ffc860', 0]),
-    round('hud-lantern-halo', [0, '#ffe7a6', 0.7], [0.35, '#8dffcf', 0.26], [1, '#59f2b4', 0]),
-    round('hud-lantern-glass', [0, '#fff6d2'], [0.55, '#ffd27a'], [1, '#e08a3c']),
-    down('hud-bark', [0, '#3a8580'], [0.5, '#2a626a'], [1, '#1c414f']),
-    round('hud-ember', [0, '#ff4a2e', 0.8], [0.4, '#ff4a2e', 0.25], [1, '#ff4a2e', 0]),
-    down('hud-iron', [0, '#4a9a8e'], [1, '#1e5054']),
-    down('hud-smoke', [0, '#8fb0c0', 0], [0.4, '#8fb0c0', 0.5], [1, '#a9c4d0', 0.8]),
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -419,46 +174,16 @@ function createVitals(): Part {
   const mote = html('div', 'hud-mote-box', createMote());
   const motes = html('div', 'hud-motes', mote, spoken('Motes of light: '), count);
 
-  const ring = [
-    brush(
-      [14, 8.6, 0], [23, 4.6, 1.6], [36, 6.6, 2.2], [48, 15, 1.9], [53.4, 28, 2.4], [50.6, 42, 1.8], [42, 52, 1.4],
-      [33, 56.6, 0],
-    ),
-    brush(
-      [44, 55, 0], [32, 57.4, 1.7], [18, 53.4, 2.3], [7.6, 42, 1.9], [5, 28, 2.3], [9.6, 15.4, 1.7], [19, 7, 1.2],
-      [27, 3, 0],
-    ),
-    thorn(49, 16, -30, 5),
-    thorn(8, 43, 150, 5.4),
-    thorn(9, 16, 215, 4.4),
-    thorn(20, 54.4, 105, 4.6),
-  ].join('');
-  const branches = [
-    brush(
-      [30, 5.6, 0], [42, 6.8, 1.7], [60, 4.4, 1.6], [92, 6.4, 1.3], [126, 4.2, 1.2], [148, 6, 1.1], [160, 3.6, 1],
-      [163.4, -2, 0.9], [159, -5.4, 0.7], [155, -2.6, 0.5], [157.4, 0, 0],
-    ),
-    brush([30, 57, 0], [42, 54.6, 1.8], [62, 56.6, 1.5], [88, 54.4, 1.2], [116, 56.2, 0.9], [134, 54, 0]),
-    thorn(72, 4.9, -64, 5),
-    thorn(118, 4.6, 66, 4),
-    thorn(76, 55.4, 64, 4.4),
-  ].join('');
-  const back = drawing(
-    'hud-vitals-back',
-    '0 -4 166 68',
-    shape('M30 5.6C70 4 120 5 160 4.6L140 55C100 56 60 55.6 30 57Z', 'url(#hud-shade)'),
-    createTwigs(branches, 'url(#hud-branch)'),
-  );
   const disc = svg('circle', { cx: 29.4, cy: 30.6, r: 24.6, fill: 'url(#hud-disc)' });
   const emblem = html(
     'div',
     'hud-emblem',
     drawing('', '0 0 59 61', disc),
     flash,
-    drawing('hud-emblem-ring', '0 0 59 61', createTwigs(ring, 'url(#hud-twig)')),
+    createRing(),
     flame,
   );
-  const element = html('section', 'hud-vitals', back, emblem, light, motes);
+  const element = html('section', 'hud-vitals', createBranches(), emblem, light, motes);
   element.setAttribute('aria-label', 'Witchlight');
 
   let running: Animation[] = [];
@@ -526,40 +251,116 @@ function createWave(): Part {
   return { element, update: (state) => show(`Wave ${state.wave} of ${state.waveCount}`) };
 }
 
-/** What the player sees of each tower. */
-const towerLooks: Readonly<Record<TowerKind, { readonly name: string; readonly draw: () => SVGElement }>> = {
-  lantern: { name: 'Lantern', draw: createLantern },
+/** What the player sees of each tower, in the order of their keys. */
+const towerLooks: Readonly<Record<TowerKind, { readonly name: string; readonly draw: () => Element[] }>> = {
+  lantern: { name: 'Lantern', draw: () => [createFrame(80, 98), createLantern()] },
+  thorn: { name: 'Thorn', draw: () => [createFrame(80, 98), createThorn()] },
 };
-/** In the order of their keys, starting with 1. */
 const towerKinds = Object.keys(towerLooks) as TowerKind[];
 
-function createCard(kind: TowerKind, key: string, toggle: () => void) {
-  const { name, draw } = towerLooks[kind];
-  const { cost } = towers[kind];
-  const price = html('span', 'hud-price', createMote(), String(cost));
+/** The binding that players start with. */
+const firstBinding = Object.values(bindings).reduce((best, other) => (other.cost < best.cost ? other : best));
+const [firstName, secondName] = firstBinding.towers.map((kind) => towerLooks[kind].name);
+
+/** A tool that a player can pick up. */
+interface CardLook {
+  readonly tool: Tool;
+  readonly name: string;
+  readonly cost: number;
+  /** Keys that do the same. */
+  readonly keys: readonly string[];
+  readonly draw: () => Element[];
+}
+
+const bindLook: CardLook = {
+  tool: { type: 'thread' },
+  name: 'Bind',
+  cost: firstBinding.cost,
+  keys: [String(towerKinds.length + 1), 'B'],
+  draw: () => [createWreath(), createKnot(), html('span', 'hud-spark')],
+};
+const cardLooks: readonly CardLook[] = [
+  ...towerKinds.map(
+    (kind, index): CardLook => ({
+      ...towerLooks[kind],
+      tool: { type: 'tower', kind },
+      cost: towers[kind].cost,
+      keys: [String(index + 1)],
+    }),
+  ),
+  bindLook,
+];
+
+const INVITATION = `Click a ${firstName}, then a ${secondName} across the path, to bind them`;
+
+/** Whether two towers stand that could be bound, if there are enough motes. */
+function hasPair({ towers: standing }: SimulationState, { findBindingProblem }: HudActions): boolean {
+  return standing.some((tower, index) =>
+    standing.slice(index + 1).some((other) => {
+      const problem = findBindingProblem(tower.id, other.id);
+      return !problem || problem === 'motes';
+    }),
+  );
+}
+
+/** Why a card is of no use right now, wherever the mouse is. */
+const obstacleTexts = { pair: 'needs two unbound towers that go together', motes: 'not enough motes' } as const;
+
+type Obstacle = keyof typeof obstacleTexts;
+
+function findObstacle(state: SimulationState, { tool, cost }: CardLook, paired: boolean): Obstacle | undefined {
+  if (tool.type === 'thread' && !paired) return 'pair';
+  return state.motes < cost ? 'motes' : undefined;
+}
+
+const isSame = (a: Tool | undefined, b: Tool): boolean =>
+  a?.type === 'tower' && b.type === 'tower' ? a.kind === b.kind : a?.type === b.type;
+
+function createCard(look: CardLook, toggle: () => void) {
+  const { tool, name, cost, keys, draw } = look;
   const element = button(
-    'hud-card',
+    `hud-card is-${tool.type}`,
     toggle,
     html('span', 'hud-card-glow'),
-    createFrame(80, 98),
-    draw(),
+    ...draw(),
     html('span', 'hud-card-name', name),
-    price,
-    createKey(key),
+    html('span', 'hud-price', createMote(), String(cost)),
+    ...keys.slice(0, 1).map(createKey),
   );
-  element.setAttribute('aria-keyshortcuts', key);
-  const showSelected = watch<boolean>((selected) => element.setAttribute('aria-pressed', String(selected)));
-  const showAffordable = watch<boolean>((affordable) => {
-    element.classList.toggle('is-too-expensive', !affordable);
-    element.setAttribute('aria-label', `${name}, ${cost} motes${affordable ? '' : ', not enough motes'}`);
+  element.setAttribute('aria-keyshortcuts', keys.join(' '));
+  const showHeld = watch<boolean>((held) => element.setAttribute('aria-pressed', String(held)));
+  const showAffordable = watch<boolean>((affordable) => element.classList.toggle('is-too-expensive', !affordable));
+  const showObstacle = watch<Obstacle | undefined>((obstacle) => {
+    element.classList.toggle('is-muted', obstacle !== undefined);
+    element.setAttribute('aria-label', `${name}, ${cost} motes${obstacle ? `, ${obstacleTexts[obstacle]}` : ''}`);
   });
   return {
     element,
-    update(state: SimulationState, selected: TowerKind | undefined): void {
-      showSelected(selected === kind);
+    update(state: SimulationState, held: Tool | undefined, paired: boolean): void {
+      showHeld(isSame(held, tool));
       showAffordable(state.motes >= cost);
+      showObstacle(findObstacle(state, look, paired));
     },
   };
+}
+
+/** Why the tool in hand does not work, or an empty text. */
+function findProblem(state: SimulationState, { tool, problem }: HandView, paired: boolean): string {
+  if (!tool) return '';
+  const texts: Readonly<Partial<Record<PlacementProblem | BindingProblem, string>>> = problemTexts[tool.type];
+  const isPoor = tool.type === 'thread' && findObstacle(state, bindLook, paired) === 'motes';
+  const reason = problem ?? (isPoor ? 'motes' : undefined);
+  return (reason && texts[reason]) ?? '';
+}
+
+/** What to do with the tool in hand. */
+function findHelp(tool: Tool, paired: boolean): string {
+  if (tool.type === 'tower') return 'Click beside the path to place it. Right-click to cancel';
+  if (!paired) return `First place a ${firstName} and a ${secondName}, one on each side of the path`;
+  const { from } = tool;
+  if (!from) return 'Click the first tower you want to bind. Right-click to cancel';
+  const partners = towerKinds.filter((kind) => findBinding(from.kind, kind)).map((kind) => towerLooks[kind].name);
+  return `Now click a ${partners.join(' or a ')} across the path`;
 }
 
 /** A framed button with a line of text, and the key that does the same. */
@@ -645,16 +446,20 @@ function createEnding(restart: () => void): Part {
   return { element, update: ({ phase }) => show(phase === 'won' || phase === 'lost' ? phase : undefined) };
 }
 
-/** Tells screen readers about the waves and the ending. */
+/** Tells screen readers about the waves, the bindings and the ending. */
 function createNews(): Part {
   const element = html('p', 'hud-spoken');
   element.setAttribute('role', 'status');
   const show = watch<string>((text) => (element.textContent = text));
+  const showBinding = watch<Binding | undefined>((binding) => {
+    if (binding) element.textContent = bindingNews[binding.kind];
+  });
   return {
     element,
-    update({ phase, wave, waveCount }) {
+    update({ phase, wave, waveCount, bindings: bound }) {
       if (phase === 'won' || phase === 'lost') show(`${endings[phase].title}. ${endings[phase].text}`);
       else show(phase === 'wave' ? `Wave ${wave} of ${waveCount} has begun` : `Wave ${wave} of ${waveCount} is next`);
+      showBinding(bound.at(-1));
     },
   };
 }
@@ -664,11 +469,16 @@ function createNews(): Part {
  * wants. Clicks go through to the game everywhere except on its buttons.
  */
 export function createHud(actions: HudActions): Hud {
-  let shown: { readonly state: SimulationState; readonly selected: TowerKind | undefined } | undefined;
+  let shown: { readonly state: SimulationState; readonly tool: Tool | undefined } | undefined;
+  /** Whether two towers could be bound. Looked up again only when towers or bindings came or went. */
+  let paired = false;
+  const findPair = watch<string>(() => (paired = shown !== undefined && hasPair(shown.state, actions)));
+  /** Whether the player has ever bound two towers. */
+  let learned = false;
   const playing = (): boolean => shown?.state.phase === 'building' || shown?.state.phase === 'wave';
-  const toggle = (kind: TowerKind): void => actions.selectTower(shown?.selected === kind ? undefined : kind);
+  const toggle = ({ tool }: CardLook): void => actions.hold(isSame(shown?.tool, tool) ? undefined : tool);
 
-  const cards = towerKinds.map((kind, index) => createCard(kind, String(index + 1), () => toggle(kind)));
+  const cards = cardLooks.map((look) => createCard(look, () => toggle(look)));
   const help = html('p', 'hud-help');
   const build = html('div', 'hud-build', help, html('div', 'hud-cards', ...cards.map(({ element }) => element)));
   const vitals = createVitals();
@@ -684,16 +494,18 @@ export function createHud(actions: HudActions): Hud {
     board.classList.toggle('is-away', !on);
     board.inert = !on;
   });
-  const showHelp = watch<string | undefined>((text) => {
-    help.classList.toggle('is-on', text !== undefined);
-    if (text !== undefined) help.textContent = text;
+  const showHelp = watch<string>((text) => {
+    help.classList.toggle('is-on', text !== '');
+    // The old words stay while the line fades out.
+    if (text) help.textContent = text;
   });
   const showProblem = watch<boolean>((isProblem) => help.classList.toggle('is-problem', isProblem));
+  const showInvitation = watch<boolean>((inviting) => build.classList.toggle('is-inviting', inviting));
 
   window.addEventListener('keydown', (event) => {
     if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || !playing()) return;
     if (event.key === 'Escape') {
-      if (shown?.selected) actions.selectTower(undefined);
+      if (shown?.tool) actions.hold(undefined);
       return;
     }
     if (event.code === 'Space') {
@@ -703,18 +515,25 @@ export function createHud(actions: HudActions): Hud {
       actions.startWave();
       return;
     }
-    const kind = towerKinds.find((_, index) => event.key === String(index + 1) || event.code === `Digit${index + 1}`);
-    if (kind) toggle(kind);
+    const names = [event.key.toUpperCase(), event.code.replace(/^(Digit|Key)/, '')];
+    const look = cardLooks.find(({ keys }) => keys.some((key) => names.includes(key)));
+    if (look) toggle(look);
   });
 
   return {
-    update(state, selected, problem) {
-      shown = { state, selected };
+    update(state, hand) {
+      const { tool } = hand;
+      shown = { state, tool };
+      learned ||= state.bindings.length > 0;
       for (const part of parts) part.update(state);
-      for (const card of cards) card.update(state, selected);
-      const reason = problem && problemTexts[problem];
-      showHelp(selected && (reason || HELP));
-      if (selected) showProblem(Boolean(reason));
+      findPair(`${state.towers.at(-1)?.id} ${state.bindings.length}`);
+      for (const card of cards) card.update(state, tool, paired);
+      const inviting = !learned && !tool && !findObstacle(state, bindLook, paired);
+      const problem = findProblem(state, hand, paired);
+      const text = problem || (tool ? findHelp(tool, paired) : inviting ? INVITATION : '');
+      showInvitation(inviting);
+      showHelp(text);
+      if (text) showProblem(problem !== '');
       showBoard(playing());
     },
   };

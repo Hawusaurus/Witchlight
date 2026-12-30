@@ -13,6 +13,8 @@ Spells also depend on how the character appears in a match, which is still open.
 Decided: fox, bear and otter as races, and Witch, Hunter and Druid as classes. All
 other races and classes come later.
 
+Also decided: the Thorn and the Lantern, and their binding.
+
 Proposed for the rest of it:
 
 - One map: the glade at night, with one enemy path.
@@ -33,13 +35,18 @@ Proposed for the rest of it:
 
 ### Built so far
 
-The Lantern stands in the game, and it burns enemies. It does not reveal anything
-yet, because no enemy hides.
-
+- **Lantern:** throws burning light at the enemy that is closest to the Witchlight.
+  It does not reveal anything yet, because no enemy hides.
+- **Thorn:** drives thorns through the ground under every enemy in range, and slows
+  them all. It is weak alone and strong next to a Lantern.
+- **Burning brambles:** the binding of the two. The player pulls a thread of light
+  from one tower to the other, across the path, and a burning hedge grows between
+  them. Enemies push through it slowly and go on burning behind it. A tower can be
+  bound once.
 - **Witchlight:** it has 20 light. Every enemy that reaches it puts out 1. At 0 the
   night is lost.
 - **Motes of light:** the currency. Fallen enemies and survived waves give motes,
-  and towers cost them.
+  and towers and bindings cost them.
 - **Night:** eight waves. Players start each one themselves and can build at any time.
 - **Placement:** towers stand beside the path or in the glade, not deep in the
   forest. Holding Shift places several in a row.
@@ -49,8 +56,9 @@ yet, because no enemy hides.
 | Hollow | A fallen stag in a cloak of shadow. Slow and tough |
 | Hound | A fallen wolf, little more than a skull and claws. Fast and frail |
 
-The numbers are in `src/sim/data/`. Tests play whole nights with them: well placed
-towers win, careless ones cost light, and badly placed ones lose.
+The numbers are in `src/sim/data/`. Tests play whole nights with them. Lanterns
+alone win only on the best spots, and not without a loss. On so-so spots they lose,
+unless one of them is bound.
 
 ## Races
 

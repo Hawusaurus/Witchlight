@@ -8,5 +8,6 @@ export const palette = {
   mintDeep: 0x12a98a,
   mintPale: 0xc4ffe2,
   core: 0xffe7a6,
+  rose: 0xd48cff,
   ember: 0xff4a2e,
 } as const;

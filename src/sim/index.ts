@@ -1,21 +1,29 @@
+export { type BindingData, type BindingKind, bindings, findBinding } from './data/bindings';
 export { enemies, type EnemyData, type EnemyKind } from './data/enemies';
 export { type TowerData, type TowerKind, towers } from './data/towers';
 export { createFixedStepper, type FixedStepper } from './fixed-step';
+export { distanceBetween, distanceToLine } from './geometry';
 export { gladeMap, type GameMap, type GroundPoint } from './maps/glade';
 export { createPath, type Path, smoothPath } from './path';
 export { createRandom, type Random } from './random';
 export {
-  type Command,
+  BINDING_GROWTH_SECONDS,
   createSimulation,
-  type Enemy,
-  type GameEvent,
   GROWTH_SECONDS,
-  type Mover,
-  type Phase,
-  type PlacementProblem,
-  type Shot,
   type Simulation,
-  type SimulationState,
+  type SimulationOptions,
   STEP_SECONDS,
-  type Tower,
 } from './simulation';
+export type {
+  Binding,
+  BindingProblem,
+  Command,
+  Enemy,
+  GameEvent,
+  Mover,
+  Phase,
+  PlacementProblem,
+  Shot,
+  SimulationState,
+  Tower,
+} from './state';

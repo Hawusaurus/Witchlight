@@ -37,7 +37,13 @@ import type { Terrain } from './terrain';
 const CAPACITY = 96;
 /** Seconds that an enemy flares up after a hit. */
 const FLASH = 0.16;
-const FLARE = new Color(palette.mint).multiplyScalar(9);
+/** What an enemy flares up in: light from a Lantern, or the thorns of a Thorn. */
+const flares = {
+  light: new Color(palette.mint).multiplyScalar(9),
+  thorns: new Color(palette.rose).multiplyScalar(4),
+} as const;
+/** The glow on an enemy that burns. */
+const SINGED = new Color(palette.core).multiplyScalar(3);
 const PLAIN = new Color(1, 1, 1);
 
 interface Look {
@@ -139,13 +145,14 @@ function createHealthBars() {
 interface Memory {
   heading: number;
   hitAt: number;
+  hitBy: keyof typeof flares;
   seen: number;
 }
 
 export interface EnemiesView {
   readonly object: Group;
   /** Lets an enemy flare up. */
-  flash(id: number): void;
+  flash(id: number, by: keyof typeof flares): void;
   /** The middle of an enemy, for shots and effects. `alpha` is how far the next step has come. */
   chest(enemy: Enemy, alpha: number, target: Vector3): Vector3;
   update(enemies: readonly Enemy[], alpha: number, now: number): void;
@@ -192,9 +199,11 @@ export function createEnemies(
 
   return {
     object,
-    flash(id) {
+    flash(id, by) {
       const memory = memories.get(id);
-      if (memory) memory.hitAt = last;
+      if (!memory) return;
+      memory.hitAt = last;
+      memory.hitBy = by;
     },
     chest(enemy, alpha, target) {
       ground(enemy, alpha, target).y += enemyLooks[enemy.kind].height * 0.6;
@@ -210,7 +219,7 @@ export function createEnemies(
         const { id, kind, dirX, dirZ, distance } = enemy;
         const look = enemyLooks[kind];
         const wanted = Math.atan2(dirX, dirZ);
-        const memory = memories.get(id) ?? { heading: wanted, hitAt: -1, seen: now };
+        const memory = memories.get(id) ?? { heading: wanted, hitAt: -1, hitBy: 'light', seen: now };
         memories.set(id, memory);
         memory.seen = now;
         const difference = Math.atan2(Math.sin(wanted - memory.heading), Math.cos(wanted - memory.heading));
@@ -242,7 +251,9 @@ export function createEnemies(
         );
         place.compose(spot, turn.setFromEuler(angles), size.setScalar(1));
         const flare = Math.max(0, 1 - (now - memory.hitAt) / FLASH);
-        crowds.get(kind)?.add(place, tint.copy(PLAIN).lerp(FLARE, memory.hitAt < 0 ? 0 : flare * flare));
+        const singed = Math.min(1, enemy.burning) * (0.3 + Math.sin(now * 17 + id) * 0.1);
+        tint.copy(PLAIN).lerp(SINGED, singed).lerp(flares[memory.hitBy], memory.hitAt < 0 ? 0 : flare * flare);
+        crowds.get(kind)?.add(place, tint);
 
         if (enemy.health < enemy.fullHealth && hurt < CAPACITY) {
           spot.y += look.bar;

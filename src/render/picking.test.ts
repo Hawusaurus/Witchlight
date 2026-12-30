@@ -2,7 +2,7 @@ import { Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { gladeMap } from '../sim';
 import { createCamera, frameMap } from './camera';
-import { pickGround } from './picking';
+import { pickGround, pickTower } from './picking';
 import { createTerrain } from './terrain';
 
 describe('pickGround', () => {
@@ -24,5 +24,26 @@ describe('pickGround', () => {
     const camera = createCamera();
     camera.updateMatrixWorld();
     expect(pickGround(camera, terrain, 0, 0.9)).toBeUndefined();
+  });
+});
+
+describe('pickTower', () => {
+  const terrain = createTerrain(gladeMap);
+  const camera = createCamera();
+  frameMap(camera, gladeMap, 16 / 9);
+  camera.updateMatrixWorld();
+  const [front, behind] = [{ x: 0, z: 2 }, { x: 0, z: 0 }];
+  const pickAt = (x: number, height: number, z: number) => {
+    const shown = new Vector3(x, terrain.height(x, z) + height, z).project(camera);
+    return pickTower(camera, terrain, [front, behind], shown.x, shown.y);
+  };
+
+  it('finds a tower by its foot and by its top', () => {
+    expect(pickAt(0, 0, 2)).toBe(front);
+    expect(pickAt(0, 2.2, 0)).toBe(behind);
+  });
+
+  it('finds nothing next to a tower', () => {
+    expect(pickAt(2, 0, 2)).toBeUndefined();
   });
 });

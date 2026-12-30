@@ -10,9 +10,9 @@ This file is the single source of project rules for every coding agent.
 ## Status
 
 The first map can be played alone: eight waves of two kinds of enemies walk the
-path, and the player places Lantern towers with the mouse. There are no
-characters, classes, other towers, bindings, sound or co-op yet. `src/net/` does
-not exist until something needs it.
+path, and the player places Lantern and Thorn towers with the mouse and binds them
+into burning brambles. There are no characters, classes, other towers or bindings,
+sound or co-op yet. `src/net/` does not exist until something needs it.
 
 ## Fixed requirements
 
@@ -35,7 +35,7 @@ Do not build on these as if they were decided. Ask first.
 - How co-op connects two installed games: a small online server or one player
   hosting.
 - Everything `docs/design.md` marks as suggested or proposed.
-- The concrete list of towers and bindings.
+- All towers and bindings besides the Thorn, the Lantern and their brambles.
 
 ## Tech
 
@@ -65,7 +65,7 @@ Do not build on these as if they were decided. Ask first.
 |---|---|
 | `index.html`, `src/main.ts` | Entry point that connects simulation and rendering |
 | `src/sim/` | Game rules: waves, towers, bindings, damage, levelling |
-| `src/sim/data/` | Numbers for enemies, towers and waves |
+| `src/sim/data/` | Numbers for enemies, towers, bindings and waves |
 | `src/render/` | Three.js scenes, materials, effects, animation |
 | `src/ui/` | Menus and in-game interface |
 | `src/net/` | Co-op connection and syncing |
