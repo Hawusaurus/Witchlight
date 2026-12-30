@@ -1,0 +1,658 @@
+/* Gabriola comes with Windows. It is drawn small on a very high line, which is set right here. */
+@font-face {
+  font-family: 'Hud Title';
+  src: local('Gabriola');
+  size-adjust: 135%;
+  ascent-override: 72%;
+  descent-override: 26%;
+  line-gap-override: 0%;
+}
+
+/* One em is about a hundredth of the height, so the display keeps its size compared to the glade. */
+.hud {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  color: #d9f5e8;
+  --hud-text: Constantia, 'Palatino Linotype', Georgia, serif;
+  font: max(12.5px, min(0.9vw, 1.6vh)) / 1.2 var(--hud-text);
+  font-variant-numeric: lining-nums tabular-nums;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Letters with curls like those of the title. */
+.hud-wave-number,
+.hud-card-name,
+.hud-button-label,
+.hud-ending-title {
+  font-family: 'Hud Title', var(--hud-text);
+  font-feature-settings: 'ss04';
+}
+
+/* The corners stay in reach of the eye in very wide windows. */
+.hud-board {
+  position: absolute;
+  inset: 0;
+  max-width: 250vh;
+  margin: 0 auto;
+  transition: opacity 0.6s ease-out;
+}
+
+.hud-board.is-away {
+  opacity: 0;
+}
+
+.hud svg {
+  display: block;
+  overflow: visible;
+}
+
+.hud-colors {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.hud-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Light and motes */
+
+.hud-vitals {
+  position: absolute;
+  left: 1.5em;
+  top: 1.4em;
+  width: 16.6em;
+  height: 6.8em;
+}
+
+.hud-vitals-back {
+  position: absolute;
+  inset: 0;
+}
+
+.hud-emblem {
+  position: absolute;
+  left: 0;
+  top: 0.4em;
+  width: 5.9em;
+  height: 6.1em;
+}
+
+.hud-emblem-ring {
+  position: absolute;
+  inset: 0;
+}
+
+.hud-emblem-flash {
+  position: absolute;
+  left: -0.26em;
+  top: -0.14em;
+  width: 6.4em;
+  height: 6.4em;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(255 74 46 / 0.12) 20%, rgb(255 74 46 / 0.95) 76%, transparent);
+  opacity: 0;
+}
+
+.hud-flame-size {
+  position: absolute;
+  left: 1.44em;
+  bottom: 1.09em;
+  width: 3em;
+  transform-origin: 50% 96%;
+  transition: transform 0.5s ease-out;
+}
+
+.hud-light {
+  position: absolute;
+  left: 6.3em;
+  top: 1.25em;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+
+.hud-strength {
+  width: 1.15em;
+  color: #e6fff2;
+  font-size: 1.75em;
+  line-height: 1;
+  text-align: right;
+}
+
+.hud-bar {
+  width: 7em;
+}
+
+.hud-bar rect {
+  transform-origin: 0 0;
+}
+
+.hud-bar-fill {
+  fill: url(#hud-light);
+  transition: transform 0.15s ease-out;
+}
+
+.hud-bar-loss {
+  fill: #ff4a2e;
+  transition: transform 0.6s ease-in 0.35s;
+}
+
+.hud-vitals.is-low .hud-emblem-flash {
+  animation: hud-danger 1.5s ease-in-out infinite alternate;
+}
+
+.hud-vitals.is-low .hud-bar-fill {
+  fill: url(#hud-light-low);
+}
+
+.hud-vitals.is-low .hud-strength {
+  color: #ff9a7a;
+}
+
+.hud-motes {
+  position: absolute;
+  left: 6.55em;
+  top: 3.65em;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+
+.hud-mote-box {
+  width: 1.75em;
+}
+
+.hud-count {
+  color: #ffe7a6;
+  font-size: 1.4em;
+  line-height: 1;
+}
+
+/* Wave */
+
+.hud-wave {
+  position: absolute;
+  left: 50%;
+  top: 1.3em;
+  width: 20em;
+  margin-left: -10em;
+  text-align: center;
+}
+
+.hud-wave::before {
+  position: absolute;
+  inset: -2.4em -3em -1.6em;
+  background: radial-gradient(closest-side, rgb(4 11 16 / 0.82), rgb(4 11 16 / 0.6) 45%, transparent);
+  content: '';
+}
+
+.hud-wave-number {
+  position: relative;
+  display: block;
+  font-size: 1.6em;
+  letter-spacing: 0.03em;
+}
+
+.hud-flourish {
+  position: relative;
+  margin-top: 0.35em;
+}
+
+/* Towers */
+
+.hud-build {
+  position: absolute;
+  left: 50%;
+  bottom: 1.6em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateX(-50%);
+}
+
+.hud-cards {
+  display: flex;
+  gap: 1.2em;
+}
+
+.hud button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.hud-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.hud-frame-lit {
+  opacity: 0;
+  transition: opacity 0.2s ease-out;
+}
+
+.hud button:hover .hud-frame-lit {
+  opacity: 0.55;
+}
+
+.hud button:focus-visible .hud-frame-lit {
+  opacity: 1;
+}
+
+.hud button:focus-visible::after {
+  position: absolute;
+  inset: -0.75em;
+  border: 0.12em solid #ffe7a6;
+  border-radius: 1.6em 0.9em 1.8em 1em / 1em 1.7em 0.9em 1.5em;
+  content: '';
+}
+
+.hud .hud-card {
+  width: 8em;
+  height: 9.8em;
+  transition: transform 0.2s ease-out;
+}
+
+.hud .hud-card:hover {
+  transform: translateY(-0.2em);
+}
+
+.hud .hud-card[aria-pressed='true'] {
+  transform: translateY(-0.55em);
+}
+
+.hud-card[aria-pressed='true'] .hud-frame-lit {
+  opacity: 1;
+}
+
+.hud-card-glow {
+  position: absolute;
+  inset: -2.6em;
+  background: radial-gradient(closest-side, rgb(89 242 180 / 0.5), rgb(89 242 180 / 0.2) 60%, transparent);
+  opacity: 0;
+  transition: opacity 0.25s ease-out;
+  pointer-events: none;
+}
+
+.hud-card[aria-pressed='true'] .hud-card-glow {
+  opacity: 1;
+}
+
+.hud-lantern {
+  position: absolute;
+  left: 0.5em;
+  top: 0.55em;
+  width: 6.8em;
+}
+
+.hud-lantern-lit {
+  transition: opacity 0.25s ease-out;
+}
+
+.hud-card-name,
+.hud-price {
+  position: absolute;
+  right: 0;
+  left: 0;
+}
+
+.hud-card-name {
+  bottom: 1.55em;
+  font-size: 1.2em;
+}
+
+.hud-price {
+  bottom: 0.55em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  color: #ffe7a6;
+}
+
+.hud-price .hud-mote {
+  width: 1.2em;
+}
+
+.hud-key {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 1.75em;
+  padding: 0.28em 0.5em 0.2em;
+  border: 0.08em solid #37998a;
+  border-radius: 0.9em 0.75em 0.95em 0.8em / 0.8em 0.95em 0.75em 0.9em;
+  background: #0a1d22;
+  color: #a5ffdb;
+  font: 0.82em / 1.1 var(--hud-text);
+  font-variant-numeric: lining-nums;
+  text-align: center;
+}
+
+.hud-card .hud-key {
+  position: absolute;
+  right: 0.85em;
+  top: 0.85em;
+}
+
+.hud-card.is-too-expensive .hud-lantern {
+  opacity: 0.6;
+}
+
+.hud-card.is-too-expensive .hud-lantern-lit {
+  opacity: 0;
+}
+
+.hud-card.is-too-expensive .hud-card-name {
+  color: #86a79d;
+}
+
+.hud-card.is-too-expensive .hud-price {
+  color: #ff8a6a;
+}
+
+.hud-help {
+  position: relative;
+  margin: 0 0 0.6em;
+  padding: 1em 4em;
+  background: radial-gradient(closest-side, rgb(4 11 16 / 0.92), rgb(4 11 16 / 0.8) 55%, transparent);
+  font-size: 1.08em;
+  letter-spacing: 0.02em;
+  opacity: 0;
+  transition: opacity 0.18s ease-out;
+  white-space: nowrap;
+}
+
+.hud-help.is-on {
+  opacity: 1;
+}
+
+.hud-help.is-problem {
+  color: #ffab8f;
+}
+
+/* Buttons with text */
+
+.hud .hud-button {
+  height: 3.6em;
+}
+
+.hud-button-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7em;
+  font-size: 1.35em;
+  letter-spacing: 0.02em;
+}
+
+.hud-button-label .hud-key {
+  font-size: 0.66em;
+}
+
+.hud-button-glow {
+  position: absolute;
+  inset: -1.6em -2em;
+  background: radial-gradient(closest-side, rgb(89 242 180 / 0.42), transparent);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.hud .hud-start {
+  position: absolute;
+  right: 2.4em;
+  bottom: 2.2em;
+  transition:
+    opacity 0.35s ease-out,
+    visibility 0.35s;
+}
+
+.hud .hud-start.is-away {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.hud-start:not(.is-away) .hud-button-glow {
+  animation: hud-breathe 2.6s ease-in-out infinite alternate;
+}
+
+/* Ending */
+
+.hud-ending {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.5s ease-out,
+    visibility 0.5s;
+}
+
+.hud-ending.is-on {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 1.8s ease-in-out 0.3s;
+}
+
+/* The words come one after the other. Until then a click meant for the glade cannot hit the button. */
+.hud-ending.is-on > :not(.hud-ending-light) {
+  animation: hud-appear 1.1s ease-out both;
+}
+
+.hud-ending.is-on > .hud-ending-emblem {
+  animation-delay: 0.6s;
+}
+
+.hud-ending.is-on > .hud-ending-title,
+.hud-ending.is-on > .hud-flourish {
+  animation-delay: 1s;
+}
+
+.hud-ending.is-on > .hud-ending-text {
+  animation-delay: 1.4s;
+}
+
+.hud-ending.is-on > .hud-button {
+  animation-delay: 1.9s;
+}
+
+.hud-ending-light {
+  position: absolute;
+  inset: 0;
+}
+
+.hud-ending[data-outcome='won'] .hud-ending-light {
+  background:
+    radial-gradient(58vh 40vh at 50% 53%, rgb(14 22 34 / 0.78), rgb(14 22 34 / 0.5) 50%, transparent),
+    radial-gradient(
+      95% 105% at 80% -14%,
+      rgb(255 226 168 / 0.92),
+      rgb(255 160 112 / 0.56) 34%,
+      rgb(214 96 110 / 0.24) 62%,
+      transparent 86%
+    ),
+    linear-gradient(rgb(70 42 82 / 0.5), rgb(10 24 40 / 0.62));
+}
+
+/* Rays of the first sun. */
+.hud-ending[data-outcome='won'] .hud-ending-light::after {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(
+    from 172deg at 82% -14%,
+    transparent 0deg,
+    rgb(255 236 190 / 0.3) 7deg,
+    transparent 13deg 19deg,
+    rgb(255 236 190 / 0.42) 27deg,
+    transparent 33deg 38deg,
+    rgb(255 236 190 / 0.24) 41deg,
+    transparent 46deg 52deg,
+    rgb(255 236 190 / 0.36) 60deg,
+    transparent 68deg 74deg,
+    rgb(255 236 190 / 0.22) 79deg,
+    transparent 86deg
+  );
+  content: '';
+  mask-image: radial-gradient(90% 115% at 82% -14%, #000 20%, transparent);
+}
+
+.hud-ending[data-outcome='lost'] .hud-ending-light {
+  background: radial-gradient(75% 85% at 50% 48%, rgb(10 17 30 / 0.84), rgb(3 5 11 / 0.97));
+}
+
+.hud-ending-emblem {
+  position: relative;
+  width: 8em;
+  height: 10em;
+  margin-bottom: 0.5em;
+}
+
+.hud-ending-emblem > * {
+  position: absolute;
+  inset: 0;
+}
+
+.hud-ending-emblem .hud-flame {
+  left: 1.2em;
+  top: 1.6em;
+  width: 5.6em;
+}
+
+.hud-ending-halo {
+  inset: -5em -6em;
+  background: radial-gradient(closest-side, rgb(141 255 207 / 0.55), rgb(89 242 180 / 0.2) 45%, transparent);
+}
+
+/* Nothing runs while the ending is hidden. */
+.hud-ending.is-on .hud-ending-halo {
+  animation: hud-breathe 3.8s ease-in-out infinite alternate;
+}
+
+.hud-smoke {
+  transform-origin: 50% 80%;
+}
+
+.hud-ending.is-on .hud-smoke {
+  animation: hud-drift 5.2s ease-in-out infinite alternate;
+}
+
+.hud-ending.is-on .hud-embers {
+  animation: hud-breathe 3.4s ease-in-out infinite alternate;
+}
+
+.hud-ending-title {
+  position: relative;
+  margin: 0.2em 0 0;
+  color: #ffe7a6;
+  font-weight: normal;
+  font-size: 3.7em;
+  line-height: 1.15;
+}
+
+.hud-ending .hud-flourish {
+  width: 21em;
+  margin-top: 0.7em;
+}
+
+.hud-ending-text {
+  position: relative;
+  margin: 1em 0 1.7em;
+  font-size: 1.3em;
+  letter-spacing: 0.02em;
+}
+
+.hud-ending[data-outcome='lost'] {
+  color: #a9bfca;
+}
+
+.hud-ending[data-outcome='lost'] .hud-ending-title {
+  color: #cfe0e8;
+}
+
+.hud-ending[data-outcome='lost'] .hud-flourish-light {
+  fill: #a9c4d0;
+}
+
+.hud-ending[data-outcome='won'] :is(.hud-smoke, .hud-ashes, .hud-embers),
+.hud-ending[data-outcome='lost'] :is(.hud-flame, .hud-ending-halo, .hud-button-glow) {
+  display: none;
+}
+
+@keyframes hud-appear {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+  1% {
+    visibility: hidden;
+  }
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+@keyframes hud-danger {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 0.75;
+  }
+}
+
+@keyframes hud-drift {
+  from {
+    transform: skewX(-3deg) scaleY(0.98);
+  }
+  to {
+    transform: skewX(4deg) scaleY(1.03);
+  }
+}
+
+@keyframes hud-breathe {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Things still appear and breathe, but nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .hud-ending.is-on .hud-smoke {
+    animation: none;
+  }
+
+  .hud-flame-size,
+  .hud-bar rect,
+  .hud .hud-card {
+    transition: none;
+  }
+}
