@@ -47,13 +47,21 @@ export function createTowerPlaces(map: GameMap): TowerPlaces {
     const own = all.filter(({ id }) => ids.includes(id));
     const x = own.reduce((sum, square) => sum + square.x, 0) / own.length;
     const bottom = Math.max(...own.map(({ z }) => z));
-    if (own.length === 1) return { x: Math.round(x * TILE), y: Math.round(bottom * TILE + 4) };
     // Merged towers are larger than their squares. They lean away from what else stands in the plot.
-    const [first] = own;
-    const isColumn = own.every(({ column }) => column === first?.column);
-    const leanX = isColumn ? (first?.column === 0 ? -4 : 4) : 0;
-    const leanY = !isColumn && first?.row === 0 ? -4 : 8;
-    return { x: Math.round(x * TILE + leanX), y: Math.round(bottom * TILE + leanY) };
+    const lean = ((): Spot => {
+      const [first] = own;
+      if (own.length === 1) return { x: 0, y: 4 };
+      if (own.length === 4) return { x: 0, y: 7 };
+      if (own.length === 3) {
+        // One corner is free. The other column and the other row have two squares each.
+        const isLeft = own.filter(({ column }) => column === 0).length === 2;
+        const isLow = own.filter(({ row }) => row === 1).length === 2;
+        return { x: isLeft ? -4 : 4, y: isLow ? 8 : 2 };
+      }
+      if (own.every(({ column }) => column === first?.column)) return { x: first?.column === 0 ? -4 : 4, y: 8 };
+      return { x: 0, y: first?.row === 0 ? -4 : 8 };
+    })();
+    return { x: Math.round(x * TILE + lean.x), y: Math.round(bottom * TILE + lean.y) };
   };
   return { footOn, footOf: ({ squares }) => footOn(squares) };
 }

@@ -1,4 +1,4 @@
-import { type Element, type TowerData, type TowerKind, towers } from './towers';
+import { type BurnData, type Element, type TowerData, type TowerKind, towers } from './towers';
 
 /** One element of a tower, and how far the players have brought it. Every part starts at level 1. */
 export interface Part {
@@ -19,7 +19,7 @@ interface Gain {
   readonly damage: number;
   /** Damage of the fire. */
   readonly burn?: number;
-  /** How much enemies are slowed. */
+  /** How much enemies are slowed, and how long vines hold them. */
   readonly hold?: number;
   /** How long they sleep. */
   readonly sleep?: number;
@@ -44,7 +44,8 @@ export function statsOf(kind: TowerKind, parts: readonly Part[]): TowerData {
   };
   const damage = parts.reduce((sum, { element, level }) => sum + ((level - 1) * gains[element].damage) / parts.length, 1);
   const [burn, hold, sleep, rise] = [talent('burn'), talent('hold'), talent('sleep'), talent('rise')];
-  const { shots, thorns, pollen } = data;
+  const { shots, thorns, pollen, heat } = data;
+  const hotter = (fire: BurnData): BurnData => ({ ...fire, damage: fire.damage * burn });
 
   return {
     ...data,
@@ -52,7 +53,7 @@ export function statsOf(kind: TowerKind, parts: readonly Part[]): TowerData {
       shots: shots.map((shot) => ({
         ...shot,
         damage: shot.damage * damage,
-        ...(shot.burn && { burn: { ...shot.burn, damage: shot.burn.damage * burn } }),
+        ...(shot.burn && { burn: hotter(shot.burn) }),
         ...(shot.rise && { rise: shot.rise * rise }),
       })),
     }),
@@ -60,10 +61,12 @@ export function statsOf(kind: TowerKind, parts: readonly Part[]): TowerData {
       thorns: {
         ...thorns,
         damage: thorns.damage * damage,
-        pace: 1 - (1 - thorns.pace) * hold,
-        ...(thorns.burn && { burn: { ...thorns.burn, damage: thorns.burn.damage * burn } }),
+        pace: thorns.pace - (1 - thorns.pace) * (hold - 1),
+        ...(thorns.burn && { burn: hotter(thorns.burn) }),
+        ...(thorns.grip && { grip: { ...thorns.grip, seconds: thorns.grip.seconds * hold } }),
       },
     }),
     ...(pollen && { pollen: { ...pollen, seconds: pollen.seconds * sleep, rise: pollen.rise * rise } }),
+    ...(heat && { heat: hotter(heat) }),
   };
 }

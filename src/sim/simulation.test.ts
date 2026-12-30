@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { enemies, type EnemyKind } from './data/enemies';
 import { HIGHEST_LEVEL, type Part, statsOf, upgradeCostOf } from './data/levels';
-import { findMerge, type TowerKind, towerKinds, towers } from './data/towers';
+import { type Element, findMerge, type TowerKind, towerKinds, towers } from './data/towers';
 import type { Wave } from './data/waves';
 import { gladeMap } from './maps/glade';
 import { createPath } from './path';
@@ -36,6 +36,19 @@ const practice = (enemy: EnemyKind, count: number): Wave => ({
 const idOn = ({ state }: Simulation, square: number): number =>
   state.towers.find(({ squares }) => squares.includes(square))?.id ?? -1;
 
+const singles: readonly TowerKind[] = towerKinds.filter((kind) => towers[kind].parts.length === 1);
+const singleOf = (element: Element): TowerKind => singles.find((kind) => towers[kind].parts[0] === element) ?? 'lantern';
+
+/** Places the parts of a merged tower on the first squares and merges them one after the other. */
+function buildUp(simulation: Simulation, kind: TowerKind): void {
+  towers[kind].parts.forEach((element, square) => simulation.send(place(singleOf(element), square)));
+  simulation.step();
+  for (let square = 1; square < towers[kind].parts.length; square += 1) {
+    simulation.send({ type: 'merge-towers', towers: [idOn(simulation, A), idOn(simulation, square)] });
+    simulation.step();
+  }
+}
+
 /** Places two towers on the first two squares and merges them. */
 function mergePair(simulation: Simulation, first: TowerKind, second: TowerKind): void {
   simulation.send(place(first, A));
@@ -54,10 +67,7 @@ function watch(kind: TowerKind, options: SimulationOptions = {}) {
     ...options,
     onEvent: (event) => events.push(event),
   });
-  const singles: readonly TowerKind[] = towerKinds.filter((other) => towers[other].parts.length === 1);
-  const pair = singles.flatMap((a) => singles.map((b) => [a, b] as const)).find(([a, b]) => findMerge(a, b) === kind);
-  if (pair) mergePair(simulation, ...pair);
-  else simulation.send(place(kind, A));
+  buildUp(simulation, kind);
   run(simulation, 2);
   simulation.send({ type: 'start-wave' });
   return { simulation, events };
@@ -94,12 +104,30 @@ describe('building', () => {
 });
 
 describe('merging', () => {
-  it('has one tower for every pair of elements', () => {
-    const singles = towerKinds.filter((kind) => towers[kind].parts.length === 1);
-    const merged = singles.flatMap((a) => singles.map((b) => findMerge(a, b)));
+  it('has one tower for every mix of two, three and four parts', () => {
+    const elements = singles.flatMap((kind) => towers[kind].parts);
+    const mixes = (size: number, from = 0): readonly (readonly Element[])[] =>
+      size === 0
+        ? [[]]
+        : elements.slice(from).flatMap((element, index) => mixes(size - 1, from + index).map((rest) => [element, ...rest]));
+    const kindOf = (parts: readonly Element[]): TowerKind | undefined =>
+      parts.map((element): TowerKind | undefined => singleOf(element)).reduce((a, b) => a && b && findMerge(a, b));
+    const merged = [2, 3, 4].flatMap((size) => mixes(size).map(kindOf));
+    expect(merged).toHaveLength(6 + 10 + 15);
     expect(merged).not.toContain(undefined);
-    expect(new Set(merged).size).toBe(towerKinds.length - singles.length);
-    for (const a of singles) for (const b of singles) expect(findMerge(a, b)).toBe(findMerge(b, a));
+    expect(new Set(merged).size).toBe(merged.length);
+    expect(towerKinds).toHaveLength(singles.length + merged.length);
+  });
+
+  it('comes to the same tower in any order, and never to more than four parts', () => {
+    for (const a of towerKinds) {
+      for (const b of towerKinds) {
+        const kind = findMerge(a, b);
+        const count = towers[a].parts.length + towers[b].parts.length;
+        expect(kind).toBe(findMerge(b, a));
+        expect(kind && towers[kind].parts.length).toBe(count > 4 ? undefined : count);
+      }
+    }
   });
 
   it('turns two neighbours into one tower on both squares', () => {
@@ -130,12 +158,41 @@ describe('merging', () => {
     expect(problem(2 * towers.lantern.cost, A, B)).toBe('motes');
   });
 
-  it('stops at two parts for now', () => {
+  it('takes in more neighbours, up to the whole plot', () => {
     const simulation = createSimulation(1, { motes: RICH });
     mergePair(simulation, 'lantern', 'lantern');
     simulation.send(place('thorn', C));
+    simulation.send(place('crescent', D));
     simulation.step();
-    expect(simulation.findMergeProblem(idOn(simulation, A), idOn(simulation, C))).toBe('kind');
+    expect(simulation.findMergeProblem(idOn(simulation, A), idOn(simulation, C))).toBeUndefined();
+    simulation.send({ type: 'merge-towers', towers: [idOn(simulation, C), idOn(simulation, B)] });
+    simulation.step();
+    expect(simulation.state.towers).toMatchObject([{ kind: 'crescent' }, { kind: 'blazing-bramble', squares: [A, B, C] }]);
+    simulation.send({ type: 'merge-towers', towers: [idOn(simulation, D), idOn(simulation, A)] });
+    simulation.step();
+    const spots = listSquares(gladeMap).slice(0, 4);
+    expect(simulation.state.towers).toMatchObject([
+      {
+        kind: 'blazing-garden',
+        squares: [A, B, C, D],
+        x: spots.reduce((sum, { x }) => sum + x, 0) / 4,
+        z: spots.reduce((sum, { z }) => sum + z, 0) / 4,
+      },
+    ]);
+    expect(simulation.state.towers[0]?.parts.map(({ element }) => element)).toEqual(towers['blazing-garden'].parts);
+  });
+
+  it('merges two merged towers', () => {
+    const simulation = createSimulation(1, { motes: RICH });
+    mergePair(simulation, 'lantern', 'crescent');
+    simulation.send(place('crescent', C));
+    simulation.send(place('lantern', D));
+    simulation.step();
+    simulation.send({ type: 'merge-towers', towers: [idOn(simulation, C), idOn(simulation, D)] });
+    simulation.step();
+    simulation.send({ type: 'merge-towers', towers: [idOn(simulation, A), idOn(simulation, D)] });
+    simulation.step();
+    expect(simulation.state.towers).toMatchObject([{ kind: 'twin-eclipse', squares: [A, B, C, D] }]);
   });
 });
 
@@ -214,11 +271,12 @@ describe('upgrading', () => {
   it('makes every tower stronger with every level of every part', () => {
     /** Everything about a tower that should grow, as one list. */
     const strengths = (kind: TowerKind, parts: readonly Part[]): readonly number[] => {
-      const { shots = [], thorns, pollen } = statsOf(kind, parts);
+      const { shots = [], thorns, pollen, heat } = statsOf(kind, parts);
       return [
         ...shots.flatMap(({ damage, burn, rise }) => [damage, burn?.damage ?? 0, rise ?? 0]),
-        ...(thorns ? [thorns.damage, 1 - thorns.pace, thorns.burn?.damage ?? 0] : []),
+        ...(thorns ? [thorns.damage, 1 - thorns.pace, thorns.burn?.damage ?? 0, thorns.grip?.seconds ?? 0] : []),
         ...(pollen ? [pollen.seconds, pollen.rise] : []),
+        heat?.damage ?? 0,
       ];
     };
     for (const kind of towerKinds) {
@@ -365,6 +423,90 @@ describe('elements', () => {
     const blooms = (): number => events.filter(({ type }) => type === 'tower-bloomed').length;
     run(simulation, AWAKE_SECONDS - 0.3);
     expect(blooms()).toBe(1);
+  });
+});
+
+describe('tricks of the bigger towers', () => {
+  /** Enemies that walk close behind each other. */
+  const crowd = (count: number): Wave => ({ strength: 100, bonus: 0, groups: [{ enemy: 'hollow', count, gap: 0.3, delay: 0 }] });
+  type Named<Type extends GameEvent['type']> = Extract<GameEvent, { type: Type }>;
+  const only = <Type extends GameEvent['type']>(events: readonly GameEvent[], type: Type): readonly Named<Type>[] =>
+    events.filter((event): event is Named<Type> => event.type === type);
+
+  it('a Bonfire King throws three comets at once, at three enemies', () => {
+    const { simulation, events } = watch('bonfire-king', { waves: [crowd(6)] });
+    run(simulation, 9);
+    const fired = only(events, 'tower-fired');
+    expect(fired.length).toBeGreaterThan(5);
+    expect(fired.length % 3).toBe(0);
+    /** How many enemies the three comets of every volley are for. */
+    const targets = fired.flatMap((_, index) =>
+      index % 3 === 0 ? [new Set(fired.slice(index, index + 3).map(({ shot }) => (shot as { targetId?: number }).targetId)).size] : [],
+    );
+    expect(Math.max(...targets)).toBe(3);
+  });
+
+  it('the blade of a Full Moon jumps to enemies it has not hit yet, and gets weaker', () => {
+    const { simulation, events } = watch('full-moon', { waves: [crowd(6)] });
+    run(simulation, 12);
+    const jumps = only(events, 'shot-jumped');
+    expect(jumps.length).toBeGreaterThan(2);
+    const shots = only(events, 'tower-fired').length;
+    expect(jumps.length).toBeLessThanOrEqual(shots * 2);
+    const landed = only(events, 'shot-landed');
+    for (const { shot, from } of jumps) {
+      const next = landed.find((event) => event.shot.id === shot.id)?.enemies[0];
+      if (next) expect(next.id).not.toBe(from.id);
+    }
+  });
+
+  it('every third bite of a Briar Beast holds everything in range', () => {
+    const { simulation, events } = watch('briar-beast', { waves: [crowd(5)] });
+    run(simulation, 60, () => only(events, 'tower-struck').some(({ grips }) => grips));
+    const strikes = only(events, 'tower-struck');
+    expect(strikes.map(({ grips }) => grips)).toEqual([false, false, true]);
+    const [caught] = strikes.at(-1)?.enemies ?? [];
+    const { distance = 0, held = 0 } = caught ?? {};
+    expect(held).toBeGreaterThan(0);
+    run(simulation, held / 2);
+    expect(caught?.distance).toBe(distance);
+    run(simulation, held / 2 + 0.2);
+    expect(caught?.distance).toBeGreaterThan(distance);
+  });
+
+  it('everything close to a Captured Sun burns, before anything has hit it', () => {
+    const { simulation, events } = watch('captured-sun', { waves: [crowd(3)] });
+    run(simulation, 30, () => simulation.state.enemies.some(({ burning }) => burning > 0));
+    expect(simulation.state.enemies.some(({ burning }) => burning > 0)).toBe(true);
+    expect(only(events, 'shot-landed')).toHaveLength(0);
+  });
+
+  it('a Twilight Garden hurts sleeping enemies more', () => {
+    const { simulation, events } = watch('twilight-garden', { waves: [practice('hollow', 1)] });
+    /** What a strike takes away from the enemy at once. */
+    const lost: { asleep: boolean; damage: number }[] = [];
+    let [seen, before] = [0, 0];
+    run(simulation, 14, () => {
+      const [enemy] = simulation.state.enemies;
+      const strikes = only(events, 'tower-struck').length;
+      const others = events.filter(({ type }) => type === 'shot-landed').length;
+      if (enemy && strikes + others > seen && strikes > 0) lost.push({ asleep: enemy.sleeping > 0, damage: before - enemy.health });
+      seen = strikes + others;
+      before = enemy?.health ?? 0;
+      return false;
+    });
+    const least = (asleep: boolean): number => Math.min(...lost.filter((hit) => hit.asleep === asleep).map(({ damage }) => damage));
+    expect(least(true)).toBeGreaterThan(least(false) * 1.3);
+  });
+
+  it('a garden shoots, strikes and blooms without waiting for one another', () => {
+    const { simulation, events } = watch('silver-garden', { waves: [crowd(8)] });
+    run(simulation, 14);
+    const { shots, thorns } = towers['silver-garden'];
+    const fired = only(events, 'tower-fired').length;
+    const struck = only(events, 'tower-struck').length;
+    expect(only(events, 'tower-bloomed').length).toBeGreaterThan(0);
+    expect(fired / struck).toBeCloseTo((thorns?.reload ?? 0) / (shots?.[0]?.reload ?? 1), 0);
   });
 });
 

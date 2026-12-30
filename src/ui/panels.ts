@@ -142,9 +142,10 @@ export function createPanels(sprites: Sprites, lettering: Lettering): Panels {
       const { name, about } = towerTexts[kind];
       const { parts } = towers[kind];
       const font = size === 'card' ? 'font-big' : 'font';
-      const lines = size === 'name' ? [] : lettering.wrap(about, size === 'card' ? 160 : 124);
       const cost = price === undefined ? '' : String(price);
       const titleWidth = lettering.measure(name, font) + parts.length * 13 + 3 + (cost ? 18 + lettering.measure(cost) : 0);
+      // The text uses the whole width of a long name.
+      const lines = size === 'name' ? [] : lettering.wrap(about, Math.max(titleWidth, size === 'card' ? 160 : 124));
       const width = Math.max(titleWidth, ...lines.map((line) => lettering.measure(line))) + 15;
       const titleHeight = size === 'card' ? 19 : 13;
       const { x, y } = bubble(picture, tipX, tipY, width, titleHeight + lines.length * 11 + 9);

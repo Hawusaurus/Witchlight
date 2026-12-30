@@ -1,6 +1,7 @@
-import { type TowerKind, towers as towerData } from './data/towers';
+import { HIGHEST_LEVEL } from './data/levels';
+import { type Element, type TowerKind, towerKinds, towers as towerData } from './data/towers';
 import { distanceBetween } from './geometry';
-import { gladeMap } from './maps/glade';
+import { gladeMap, type GroundPoint } from './maps/glade';
 import { createPath } from './path';
 import { createSimulation, type Simulation, STEP_SECONDS, type SimulationOptions } from './simulation';
 import { listSquares } from './squares';
@@ -19,8 +20,7 @@ const path = createPath(gladeMap.path);
 const squares = listSquares(gladeMap);
 
 /** How much of the path a tower sees from here, in tiles. */
-function viewFrom(square: number, range: number): number {
-  const spot = squares[square];
+function viewFrom(spot: GroundPoint | undefined, range: number): number {
   let view = 0;
   for (let along = 0; spot && along < path.length; along += 0.25) {
     if (distanceBetween(path.at(along), spot) <= range) view += 0.25;
@@ -31,15 +31,53 @@ function viewFrom(square: number, range: number): number {
 /** All squares, the ones where this tower sees the most of the path first. */
 export function rankSquares(kind: TowerKind): readonly number[] {
   const { range } = towerData[kind];
-  const view = new Map(squares.map(({ id }) => [id, viewFrom(id, range)]));
+  const view = new Map(squares.map((square) => [square.id, viewFrom(square, range)]));
   return squares.map(({ id }) => id).sort((a, b) => (view.get(b) ?? 0) - (view.get(a) ?? 0) || a - b);
 }
 
 /** Pairs of neighbouring squares, two for every plot, the best view first. */
 export function rankPairs(range: number): readonly (readonly [number, number])[] {
   const pairs = gladeMap.plots.flatMap((_, plot) => [[plot * 4, plot * 4 + 1] as const, [plot * 4 + 2, plot * 4 + 3] as const]);
-  const view = ([a, b]: readonly [number, number]): number => viewFrom(a, range) + viewFrom(b, range);
+  const view = ([a, b]: readonly [number, number]): number => viewFrom(squares[a], range) + viewFrom(squares[b], range);
   return pairs.sort((a, b) => view(b) - view(a) || a[0] - b[0]);
+}
+
+/** All plots, the ones where a tower on the whole plot sees the most of the path first. */
+export function rankPlots(range: number): readonly number[] {
+  const views = gladeMap.plots.map(({ x, z }) => viewFrom({ x: x + 1, z: z + 1 }, range));
+  return views.map((_, plot) => plot).sort((a, b) => (views[b] ?? 0) - (views[a] ?? 0) || a - b);
+}
+
+/** Players start on so many plots at once before they make their towers bigger. */
+const FIRST_PLOTS = 3;
+
+/** Builds one merged tower on each of these plots: first pairs, then the whole towers, then their upgrades. */
+export function growTowers(
+  plots: readonly number[],
+  choose: (index: number) => TowerKind,
+  isUpgraded: boolean,
+): readonly Wish[] {
+  const singleOf = (element: Element): TowerKind =>
+    towerKinds.find((kind) => towerData[kind].parts.length === 1 && towerData[kind].parts[0] === element) ?? 'lantern';
+  /** Adds the parts from `first` to `last` and merges each with the tower that is already there. */
+  const grow = (index: number, first: number, last: number): readonly Wish[] =>
+    towerData[choose(index)].parts.slice(first, last).flatMap((element, offset): readonly Wish[] => {
+      const [part, corner] = [first + offset, (plots[index] ?? 0) * 4];
+      const build: Wish = { build: singleOf(element), on: corner + part };
+      // The third part stands below the first one, and the fourth one below the second.
+      return part === 0 ? [build] : [build, { merge: [corner + (part === 3 ? 1 : 0), corner + part] }];
+    });
+  const upgrade = (index: number): readonly Wish[] =>
+    Array.from({ length: isUpgraded ? HIGHEST_LEVEL - 1 : 0 }).flatMap(() =>
+      towerData[choose(index)].parts.map((_, part): Wish => ({ upgrade: (plots[index] ?? 0) * 4, part })),
+    );
+  const [first, rest] = [plots.slice(0, FIRST_PLOTS).map((_, index) => index), plots.slice(FIRST_PLOTS)];
+  return [
+    ...first.flatMap((index) => grow(index, 0, 2)),
+    ...first.flatMap((index) => grow(index, 2, 4)),
+    ...first.flatMap(upgrade),
+    ...rest.flatMap((_, offset) => [...grow(FIRST_PLOTS + offset, 0, 4), ...upgrade(FIRST_PLOTS + offset)]),
+  ];
 }
 
 /** Enemies this close together count as a crowd, in tiles. */

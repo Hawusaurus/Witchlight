@@ -113,6 +113,8 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   let lastMotes = state.motes;
   let lastWait = 0;
   let hasMerged = false;
+  /** Whether a merged tower has already taken in another one. */
+  let hasGrown = false;
   let hasUpgraded = false;
   let hasCast = false;
   let status = '';
@@ -140,13 +142,22 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   /** All neighbours that can merge. Those the players cannot pay for are left out. */
   function findPairs(): readonly Pair[] {
     if (held || isAiming || page) return [];
-    return neighbours.flatMap(([a, b]): readonly Pair[] => {
+    /** Where big towers touch with more than one square, they still get a single plus in the middle. */
+    const spots = new Map<string, { readonly towers: Pair['towers']; readonly at: Spot[] }>();
+    for (const [a, b] of neighbours) {
       const [first, second] = [towerOn(a), towerOn(b)];
-      const kind = first && second && first !== second && findMerge(first.kind, second.kind);
-      if (!kind || simulation.findMergeProblem(first.id, second.id)) return [];
+      if (!first || !second || first === second || simulation.findMergeProblem(first.id, second.id)) continue;
       // The plus sits between two towers side by side, and outside of two that stand in a column.
       const outward = a.column === b.column ? (a.column === 0 ? -11 : 11) : 0;
-      return [{ towers: [first, second], kind, x: ((a.x + b.x) / 2) * TILE + outward, y: ((a.z + b.z) / 2) * TILE + 3 }];
+      const pair: Pair['towers'] = first.id < second.id ? [first, second] : [second, first];
+      const key = pair.map(({ id }) => id).join();
+      const spot = { x: ((a.x + b.x) / 2) * TILE + outward, y: ((a.z + b.z) / 2) * TILE + 3 };
+      spots.set(key, { towers: pair, at: [...(spots.get(key)?.at ?? []), spot] });
+    }
+    return [...spots.values()].flatMap(({ towers, at }): readonly Pair[] => {
+      const kind = findMerge(towers[0].kind, towers[1].kind);
+      const middle = (axis: 'x' | 'y'): number => at.reduce((sum, spot) => sum + spot[axis], 0) / at.length;
+      return kind ? [{ towers, kind, x: middle('x'), y: middle('y') }] : [];
     });
   }
 
@@ -203,7 +214,8 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
       .toSorted((a, b) => b.z - a.z)
       .find((other) => {
         const foot = places.footOf(other);
-        return Math.abs(foot.x - x) < 7 + other.squares.length * 5 && y < foot.y + 4 && y > foot.y - 26;
+        const size = other.squares.length;
+        return Math.abs(foot.x - x) < 7 + size * 5 && y < foot.y + 4 && y > foot.y - 20 - size * 6;
       });
     if (tower) return { type: 'tower', tower };
     return square && { type: 'square', square };
@@ -401,7 +413,9 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     if (state.phase === 'wave') return hasCast || isAiming || state.enemies.length < 3 ? undefined : texts.spellHint;
     if (held || state.phase !== 'building') return undefined;
     if (state.towers.length === 0 && state.wave === 1) return texts.pickHint;
-    if (!hasMerged && findPairs().length > 0) return texts.mergeHint;
+    const pairs = findPairs();
+    if (!hasMerged && pairs.length > 0) return texts.mergeHint;
+    if (!hasGrown && pairs.some(({ kind }) => towerData[kind].parts.length > 2)) return texts.growHint;
     const canUpgrade = state.towers.some(({ id, parts }) => parts.some((_, part) => !simulation.findUpgradeProblem(id, part)));
     return !hasUpgraded && !selected && state.wave > 1 && canUpgrade ? texts.upgradeHint : undefined;
   }
@@ -506,6 +520,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
           return;
         case 'towers-merged':
           hasMerged = true;
+          hasGrown ||= event.tower.parts.length > 2;
           status = `Merged into ${towerTexts[event.tower.kind].name}`;
           return;
         case 'part-upgraded': {

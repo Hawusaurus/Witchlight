@@ -1,7 +1,16 @@
 import { enemies as enemyData, type EnemyKind } from './data/enemies';
 import { type DecoyData, type HeroChoice, raceOf, type SpellData, spellOf } from './data/heroes';
 import { type Part, statsOf, upgradeCostOf } from './data/levels';
-import { type BurnData, findMerge, type ShotData, type TowerData, type TowerKind, towers as towerData } from './data/towers';
+import {
+  type BurnData,
+  findMerge,
+  type PollenData,
+  type ShotData,
+  type ThornData,
+  type TowerData,
+  type TowerKind,
+  towers as towerData,
+} from './data/towers';
 import { gladeWaves, type Wave } from './data/waves';
 import { distanceBetween } from './geometry';
 import { type GameMap, gladeMap, type GroundPoint } from './maps/glade';
@@ -80,12 +89,11 @@ interface Shooter extends Writable<Tower> {
   stats: TowerData;
   /** Seconds until it has finished growing. */
   growing: number;
-  /** Seconds until it can shoot or strike again. */
-  wait: number;
-  /** Seconds until it can bloom again. */
-  pollenWait: number;
-  /** How many shots it has fired. */
+  /** Seconds until it can do each of these again. */
+  readonly waits: { shots: number; thorns: number; pollen: number };
+  /** How often it has shot, and how often its thorns have struck. */
   fired: number;
+  struck: number;
 }
 interface Charm extends Writable<Spell> {
   readonly data: SpellData;
@@ -96,14 +104,21 @@ interface Toy extends Writable<Decoy> {
   readonly known: Set<number>;
 }
 interface Flight extends Writable<Shot> {
+  readonly tower: Shooter;
   readonly targetId: number;
   readonly data: ShotData;
+  /** Share of its damage that is left after its jumps. */
+  readonly share: number;
+  /** The enemies it has jumped from. */
+  readonly past: readonly number[];
 }
 
 /** How far from the middle of the path enemies walk at most. */
 const WIDEST_LANE = 0.35;
 /** Every enemy is up to this much faster or slower than its kind. */
 const SPEED_SPREAD = 0.07;
+/** Tiles that a jumping shot flies at least, if there is anyone that far away. */
+const SHORTEST_JUMP = 1;
 /** A spell for a single enemy takes the closest one, up to this many tiles from the click. */
 const AIM_REACH = 3;
 
@@ -193,9 +208,9 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       x: middle('x'),
       z: middle('z'),
       growing: GROWTH_SECONDS,
-      wait: 0,
-      pollenWait: 0,
+      waits: { shots: 0, thorns: 0, pollen: 0 },
       fired: 0,
+      struck: 0,
     };
     state.motes -= cost;
     shooters.push(tower);
@@ -353,6 +368,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       burn: 0,
       sleeping: 0,
       playing: 0,
+      held: 0,
       awake: 0,
     };
     place(walker);
@@ -361,9 +377,10 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     walkers.push(walker);
   }
 
-  function closestTo(spot: GroundPoint, reach: number): Walker | undefined {
+  function closestTo(spot: GroundPoint, reach: number, isWanted = (_: Walker): boolean => true): Walker | undefined {
     let [closest, best]: [Walker | undefined, number] = [undefined, reach];
     for (const walker of walkers) {
+      if (!isWanted(walker)) continue;
       const far = distanceBetween(walker, spot);
       if (far <= best) [closest, best] = [walker, far];
     }
@@ -393,6 +410,27 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       onEvent?.({ type: 'spell-jumped', spell: charm, enemy: next });
     }
   }
+
+  /** Sends a shot on its way to an enemy. */
+  function launch(tower: Shooter, target: Walker, shot: Pick<Flight, 'turn' | 'data' | 'share' | 'past' | 'x' | 'z'>): Flight {
+    const flight: Flight = {
+      ...shot,
+      id: nextId(),
+      tower,
+      towerId: tower.id,
+      kind: tower.kind,
+      targetId: target.id,
+      previousX: shot.x,
+      previousZ: shot.z,
+      aimX: target.x,
+      aimZ: target.z,
+    };
+    shots.push(flight);
+    return flight;
+  }
+
+  /** How much more a tower hurts an enemy because it sleeps. */
+  const dreamOn = ({ sleeping }: Walker, { dream = 1 }: TowerData): number => (sleeping > 0 ? dream : 1);
 
   /** Takes health from an enemy, and takes it out of the game when nothing is left. */
   function hurt(walker: Walker, damage: number): void {
@@ -426,7 +464,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
 
   /** The share of its speed that an enemy keeps. Several towers do not add up: the strongest one counts. */
   function paceOf(walker: Walker): number {
-    if (walker.sleeping > 0 || walker.playing > 0) return 0;
+    if (walker.sleeping > 0 || walker.playing > 0 || walker.held > 0) return 0;
     if (charms.some((charm) => charm.data.holds && isUnder(walker, charm))) return 0;
     let pace = 1;
     for (const tower of shooters) {
@@ -448,6 +486,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       walker.awake = Math.max(0, walker.awake - STEP_SECONDS);
       walker.sleeping = Math.max(0, walker.sleeping - STEP_SECONDS);
       walker.playing = Math.max(0, walker.playing - STEP_SECONDS);
+      walker.held = Math.max(0, walker.held - STEP_SECONDS);
       if (walker.burning <= 0) continue;
       walker.burning = Math.max(0, walker.burning - STEP_SECONDS);
       hurt(walker, walker.burn * STEP_SECONDS);
@@ -472,73 +511,88 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
 
   const closestToLight = (a: Walker, b: Walker): number => b.distance - a.distance;
 
-  /** Aims at an enemy in range that a hunter has marked, or else at the one closest to the Witchlight. */
+  /** Aims at enemies in range that a hunter has marked, or else at the ones closest to the Witchlight. */
   function shoot(tower: Shooter, volley: readonly ShotData[], inRange: readonly Walker[]): void {
-    const marked = inRange.filter(({ id }) => charms.some(({ targetId }) => targetId === id));
-    const [target] = (marked.length > 0 ? marked : inRange).toSorted(closestToLight);
+    const isMarked = ({ id }: Walker): boolean => charms.some(({ targetId }) => targetId === id);
+    const targets = inRange.toSorted((a, b) => Number(isMarked(b)) - Number(isMarked(a)) || closestToLight(a, b));
     const turn = tower.fired % volley.length;
     const data = volley[turn];
-    if (!target || !data) return;
-    const { id: towerId, kind, x, z } = tower;
-    const shot: Flight = {
-      id: nextId(),
-      towerId,
-      kind,
-      turn,
-      targetId: target.id,
-      data,
-      x,
-      z,
-      previousX: x,
-      previousZ: z,
-      aimX: target.x,
-      aimZ: target.z,
-    };
+    if (!data) return;
     tower.fired += 1;
-    tower.wait = data.reload;
-    shots.push(shot);
-    onEvent?.({ type: 'tower-fired', tower, shot });
+    tower.waits.shots = data.reload;
+    for (let index = 0; index < (data.count ?? 1); index += 1) {
+      // Everything goes to a marked enemy, and to the only one that is there.
+      const target = targets[0] && isMarked(targets[0]) ? targets[0] : targets[index % targets.length];
+      if (!target) return;
+      const shot = launch(tower, target, { turn, data, share: 1, past: [], x: tower.x, z: tower.z });
+      onEvent?.({ type: 'tower-fired', tower, shot });
+    }
+  }
+
+  function strike(tower: Shooter, { damage, reload, burn, grip }: ThornData, inRange: readonly Walker[]): void {
+    tower.waits.thorns = reload;
+    tower.struck += 1;
+    const grips = grip !== undefined && tower.struck % grip.every === 0;
+    if (grips) for (const walker of inRange) walker.held = Math.max(walker.held, grip.seconds);
+    onEvent?.({ type: 'tower-struck', tower, enemies: inRange, grips });
+    for (const walker of inRange) {
+      if (burn) light(walker, burn);
+      hurt(walker, damage * dreamOn(walker, tower.stats));
+    }
+  }
+
+  function bloom(tower: Shooter, { reload, count, seconds, rise }: PollenData, inRange: readonly Walker[]): void {
+    const tired = inRange.filter(({ sleeping, awake }) => sleeping <= 0 && awake <= 0);
+    const sleepers = tired.sort(closestToLight).slice(0, count);
+    if (sleepers.length === 0) return;
+    const sleeping = seconds + rise * (state.wave - 1);
+    for (const walker of sleepers) Object.assign(walker, { sleeping, awake: sleeping + AWAKE_SECONDS });
+    tower.waits.pollen = reload;
+    onEvent?.({ type: 'tower-bloomed', tower, enemies: sleepers });
   }
 
   function useTowers(): void {
     for (const tower of shooters) {
+      const { waits, stats } = tower;
+      const { range, shots: volley, thorns, pollen, heat } = stats;
       tower.growing = Math.max(0, tower.growing - STEP_SECONDS);
-      tower.wait = Math.max(0, tower.wait - STEP_SECONDS);
-      tower.pollenWait = Math.max(0, tower.pollenWait - STEP_SECONDS);
-      const { range, shots: volley, thorns, pollen } = tower.stats;
-      if (tower.growing > 0 || (tower.wait > 0 && (!pollen || tower.pollenWait > 0))) continue;
+      for (const name of ['shots', 'thorns', 'pollen'] as const) waits[name] = Math.max(0, waits[name] - STEP_SECONDS);
+      const isReady = (heat ?? (volley && waits.shots <= 0)) || (thorns && waits.thorns <= 0) || (pollen && waits.pollen <= 0);
+      if (tower.growing > 0 || !isReady) continue;
       const inRange = walkers.filter((walker) => distanceBetween(walker, tower) <= range);
-      if (pollen && tower.pollenWait <= 0) {
-        const tired = inRange.filter(({ sleeping, awake }) => sleeping <= 0 && awake <= 0);
-        const sleepers = tired.sort(closestToLight).slice(0, pollen.count);
-        const seconds = pollen.seconds + pollen.rise * (state.wave - 1);
-        for (const walker of sleepers) Object.assign(walker, { sleeping: seconds, awake: seconds + AWAKE_SECONDS });
-        if (sleepers.length > 0) {
-          tower.pollenWait = pollen.reload;
-          onEvent?.({ type: 'tower-bloomed', tower, enemies: sleepers });
-        }
-      }
-      if (inRange.length === 0 || tower.wait > 0) continue;
-      if (volley) shoot(tower, volley, inRange);
-      if (thorns) {
-        tower.wait = thorns.reload;
-        onEvent?.({ type: 'tower-struck', tower, enemies: inRange });
-        for (const walker of inRange) {
-          if (thorns.burn) light(walker, thorns.burn);
-          hurt(walker, thorns.damage);
-        }
-      }
+      if (inRange.length === 0) continue;
+      if (heat) for (const walker of inRange) light(walker, heat);
+      if (pollen && waits.pollen <= 0) bloom(tower, pollen, inRange);
+      if (volley && waits.shots <= 0) shoot(tower, volley, inRange);
+      if (thorns && waits.thorns <= 0) strike(tower, thorns, inRange);
     }
+  }
+
+  /** Sends a shot on from an enemy it has hit to the closest one that it has not hit yet. */
+  function jump({ data, tower, turn, share, past, x, z }: Flight, from: Walker): void {
+    const { jumps } = data;
+    if (!jumps || past.length >= jumps.count) return;
+    const known = [...past, from.id];
+    const isNew = ({ id }: Walker): boolean => !known.includes(id);
+    // A jump to someone in the same spot could hardly be seen, so it goes a little further when it can.
+    const next =
+      closestTo({ x, z }, jumps.reach, (walker) => isNew(walker) && distanceBetween(walker, { x, z }) >= SHORTEST_JUMP) ??
+      closestTo({ x, z }, jumps.reach, isNew);
+    if (!next) return;
+    const shot = launch(tower, next, { turn, data, share: share * jumps.share, past: known, x, z });
+    onEvent?.({ type: 'shot-jumped', tower, shot, from });
   }
 
   function land(shot: Flight): void {
     const { damage, rise = 0, burn, splash = 0 } = shot.data;
     const spot = { x: shot.x, z: shot.z };
-    const hit = walkers.filter((walker) => walker.id === shot.targetId || distanceBetween(walker, spot) <= splash);
+    const target = walkers.find(({ id }) => id === shot.targetId);
+    const hit = walkers.filter((walker) => walker === target || distanceBetween(walker, spot) <= splash);
     onEvent?.({ type: 'shot-landed', shot, enemies: hit });
+    if (target) jump(shot, target);
     for (const walker of hit) {
       if (burn) light(walker, burn);
-      hurt(walker, damage * (1 + rise * (state.wave - 1)));
+      hurt(walker, damage * shot.share * (1 + rise * (state.wave - 1)) * dreamOn(walker, shot.tower.stats));
     }
   }
 

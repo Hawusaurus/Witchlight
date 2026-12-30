@@ -16,7 +16,7 @@ import { createGround, paintShadow } from './ground';
 import { colorCode, glowing, lighter, type Mood, mixMoods, moods, onlyColor } from './palette';
 import type { Picture } from './picture';
 import { createTowerPlaces, ENEMY_FEET, heroSpots, type Spot, spotBetween, spotOf, type Thing, TILE, type TowerPlaces } from './places';
-import { powerOf } from './power';
+import { isMoonShot, powerOf } from './power';
 import { createScenery } from './scenery';
 import type { SpriteName, Sprites } from './sprites';
 
@@ -64,7 +64,36 @@ const HALOS: Readonly<Record<TowerKind, number>> = {
   'burning-bramble': 32,
   eclipse: 34,
   nightbloom: 28,
+
+  'bonfire-king': 48,
+  'briar-beast': 0,
+  'full-moon': 42,
+  'twilight-garden': 38,
+  'blazing-bramble': 40,
+  'wild-bramble': 34,
+  'blazing-eclipse': 42,
+  'silver-eclipse': 40,
+  'wild-nightbloom': 30,
+  'silver-nightbloom': 36,
+
+  'captured-sun': 58,
+  'old-forest': 0,
+  'moon-queen': 50,
+  'grand-blazing-bramble': 48,
+  'grand-wild-bramble': 38,
+  'twin-bramble': 44,
+  'grand-blazing-eclipse': 50,
+  'grand-silver-eclipse': 48,
+  'twin-eclipse': 50,
+  'grand-wild-nightbloom': 34,
+  'grand-silver-nightbloom': 44,
+  'twin-nightbloom': 40,
+  'blazing-garden': 48,
+  'wild-garden': 40,
+  'silver-garden': 46,
 };
+/** The width of the shadow below a tower on this many squares. */
+const FOOTS = [0, 8, 14, 17, 21] as const;
 
 /** Pixels from one gem to the next. Their edges overlap. */
 const GEM_STEP = 4;
@@ -109,9 +138,11 @@ export function createGladeView(sprites: Sprites): GladeView {
     { y: altar.y, draw: (picture) => picture.stamp(sprites.altar, 0, altar.x, altar.y) },
   ];
 
+  /** Towers that switch between day and night have a second attack for their beams of night. */
   const attack = ({ id, kind }: Tower, turn = 0): void => {
-    const sprite: SpriteName = kind === 'eclipse' && turn === 1 ? 'eclipse-attack-night' : `${kind}-attack`;
-    attacks.set(id, { sprite, time: 0 });
+    const day: SpriteName = `${kind}-attack`;
+    const night = `${day}-night`;
+    attacks.set(id, { sprite: isMoonShot(kind, turn) && night in sprites ? (night as SpriteName) : day, time: 0 });
   };
 
   function moodOf({ phase, wave, waveCount, light: left }: SimulationState): Mood {
@@ -262,7 +293,7 @@ export function createGladeView(sprites: Sprites): GladeView {
       for (const { hero, x, y } of guards) paintShadow(picture, x, y, SHADOWS[hero.race]);
       for (const tower of state.towers) {
         const { x, y } = places.footOf(tower);
-        paintShadow(picture, x, y, tower.squares.length > 1 ? 14 : 8);
+        paintShadow(picture, x, y, FOOTS[tower.squares.length] ?? 8);
       }
       paintShadow(picture, altar.x, altar.y, 30);
       for (const tower of lamps) {
@@ -291,7 +322,8 @@ export function createGladeView(sprites: Sprites): GladeView {
       for (const tower of lamps) {
         const { x, y } = places.footOf(tower);
         const radius = haloOf(tower);
-        picture.glow(x, y - 8, radius * 1.15, radius, glowing);
+        // High enough for the crown of a big tower.
+        picture.glow(x, y - Math.max(8, tower.squares.length * 5), radius * 1.15, radius, glowing);
       }
       if (isLit) {
         picture.glow(altar.x, altar.y - 16, halo * 1.2, halo, glowing);

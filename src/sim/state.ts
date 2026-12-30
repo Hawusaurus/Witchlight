@@ -27,6 +27,8 @@ export interface Enemy extends Mover {
   readonly sleeping: number;
   /** Seconds that it goes on playing with a decoy. */
   readonly playing: number;
+  /** Seconds that vines go on holding it. */
+  readonly held: number;
 }
 
 export interface Tower {
@@ -151,8 +153,10 @@ export type GameEvent =
   | { readonly type: 'tower-fired'; readonly tower: Tower; readonly shot: Shot }
   /** The enemies are the ones it hurt. */
   | { readonly type: 'shot-landed'; readonly shot: Shot; readonly enemies: readonly Enemy[] }
-  /** Thorns shoot out of the ground under these enemies. */
-  | { readonly type: 'tower-struck'; readonly tower: Tower; readonly enemies: readonly Enemy[] }
+  /** A shot goes on to the next enemy, from the one it has just hit. */
+  | { readonly type: 'shot-jumped'; readonly tower: Tower; readonly shot: Shot; readonly from: Enemy }
+  /** Thorns shoot out of the ground under these enemies. `grips`: they take hold of them. */
+  | { readonly type: 'tower-struck'; readonly tower: Tower; readonly enemies: readonly Enemy[]; readonly grips: boolean }
   /** Pollen puts these enemies to sleep. */
   | { readonly type: 'tower-bloomed'; readonly tower: Tower; readonly enemies: readonly Enemy[] }
   /** The enemies are the ones it caught at once. */

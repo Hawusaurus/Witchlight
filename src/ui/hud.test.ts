@@ -156,6 +156,27 @@ describe('createHud', () => {
     expect(hud.status).toContain('Eclipse');
   });
 
+  it('makes a merged tower bigger, up to the whole plot', () => {
+    const plus = (first: number, second: number, outward = 0): void => {
+      const [a, b] = [squares[first], squares[second]];
+      clickAt((((a?.x ?? 0) + (b?.x ?? 0)) / 2) * TILE + outward, (((a?.z ?? 0) + (b?.z ?? 0)) / 2) * TILE + 3);
+    };
+    for (const [key, square] of [['1', 8], ['1', 9], ['2', 10], ['3', 11]] as const) {
+      hud.press(key);
+      clickSquare(square);
+    }
+    plus(8, 9);
+    plus(10, 11);
+    expect(simulation.state.towers).toMatchObject([{ kind: 'midsummer-lamp' }, { kind: 'nightbloom' }]);
+    // Both towers touch with two squares, but there is one plus in the middle.
+    plus(8, 10, -11);
+    expect(simulation.state.towers).toHaveLength(2);
+    hud.press('Escape');
+    plus(8, 11);
+    expect(simulation.state.towers).toMatchObject([{ kind: 'blazing-garden', squares: [8, 9, 10, 11] }]);
+    expect(hud.status).toContain('Blazing Twilight Garden');
+  });
+
   describe('the window for upgrades', () => {
     const levels = () => simulation.state.towers.map(({ parts }) => parts.map(({ level }) => level));
     /** The spot in the middle of the tower on this square. */
