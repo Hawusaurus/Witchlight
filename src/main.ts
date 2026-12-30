@@ -11,9 +11,9 @@ async function start(): Promise<void> {
 
   let previous = performance.now();
   const frame = (now: number): void => {
-    const partialStep = stepper.advance(Math.max(0, now - previous) / 1000);
+    stepper.advance(Math.max(0, now - previous) / 1000);
     previous = now;
-    view.render((simulation.state.tick + partialStep) * STEP_SECONDS);
+    view.render();
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

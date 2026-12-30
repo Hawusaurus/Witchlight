@@ -9,9 +9,10 @@ This file is the single source of project rules for every coding agent.
 
 ## Status
 
-The project setup works: an empty night scene in a desktop window, the core of the
-simulation with tests, and a Windows installer. There is no gameplay yet.
-`src/net/` and `assets/` do not exist until something needs them.
+The first map can be seen: the night glade with its path, forest and the
+Witchlight, in a desktop window with a Windows installer. The core of the
+simulation has tests. There is no gameplay yet: no enemies, towers or characters.
+`src/net/` does not exist until something needs it.
 
 ## Fixed requirements
 
@@ -56,6 +57,7 @@ Do not build on these as if they were decided. Ask first.
 | `npm run check` | Type-check and run all tests |
 | `npm run build` | Build the app without packaging it |
 | `npm run dist` | Create the Windows installer in `release/` |
+| `npm run models` | Rebuild the models with Blender. `-- trees` builds only one file |
 
 ## Structure
 
@@ -67,7 +69,8 @@ Do not build on these as if they were decided. Ask first.
 | `src/ui/` | Menus and in-game interface |
 | `src/net/` | Co-op connection and syncing |
 | `src/desktop/` | Electron main process and preload |
-| `assets/` | Models, textures, sound |
+| `assets/models/` | Models as `.glb`, built by `tools/blender/`. Never edit them by hand |
+| `tools/blender/` | One Python script per model file, and the shared `common.py` |
 | `build/` | App icon. `icon.svg` is the source, and its `#small` view is used below 64 px |
 | `docs/` | Game design |
 
@@ -112,6 +115,31 @@ it does not know. Until the game is signed:
 - Every outside asset needs a license that allows shipping it in the game and
   storing it in this repository. Record its source and license in
   `assets/CREDITS.md` in the same commit.
+
+## Models
+
+- Models are Blender scripts, tested with Blender 5.3. Commit the script and the
+  `.glb` it builds together. `npm run models` finds Blender by itself.
+- `tools/blender/common.py` sets the rules all models share: one unit is one game
+  unit, the origin sits on the ground, colours are vertex colours from its
+  palette, and there are only the materials "Matte" and "Glow".
+- The game replaces both materials with its own from `src/render/materials.ts`,
+  so that everything reacts to the Witchlight in the same way.
+- Judge a model by its preview from the game's camera angle, 50 degrees.
+- Anything drawn many times goes through `src/render/scatter.ts`. Its tests make
+  sure that no tree hides the path.
+
+## Speed
+
+- The game has to run at 60 frames per second in 1920x1080 on a laptop with
+  integrated graphics. Measure with the game window in front and nothing else
+  using the graphics chip. Behind another window it can run several times slower.
+- Multisampling stays off, because the grass makes it very expensive. The edges
+  are smoothed afterwards with FXAA.
+- `src/render/resolution.ts` lowers the resolution of the scene when the graphics
+  chip cannot keep up. Check a slow scene with it switched off.
+- Shadows are drawn once, because nothing that casts one moves yet. Moving
+  characters need their own solution, not `autoUpdate` for the whole forest.
 
 ## Commits
 
