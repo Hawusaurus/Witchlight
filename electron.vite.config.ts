@@ -10,6 +10,8 @@ export default defineConfig({
     root: '.',
     build: {
       minify: true,
+      // The game reads the pixels of its sprites. Chromium forbids that for pictures in files of their own.
+      assetsInlineLimit: (file) => file.endsWith('.png'),
       rollupOptions: { input: 'index.html' },
     },
   },

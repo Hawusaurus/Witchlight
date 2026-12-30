@@ -1,7 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "lib": ["ES2023"], "types": ["node"] },
-  "include": ["src/desktop", "src/**/*.test.ts", "*.config.ts"],
-  // These use the mouse, so tsconfig.game.json checks them with browser types.
-  "exclude": ["src/ui/**/*.test.ts"]
+  "include": ["src/desktop", "src/sim/**/*.test.ts", "*.config.ts"]
 }

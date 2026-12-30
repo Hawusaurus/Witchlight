@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import data from '../../assets/sprites/sprites.json';
+import { createSimulation, findMerge, type GameEvent, type TowerKind, towerKinds, towers } from '../sim';
+import { createGladeView } from './glade-view';
+import { colorCode, glowCode, type Ramp } from './palette';
+import { createPicture } from './picture';
+import { readSprites } from './test-sprites';
+
+const STEP = 1 / 30;
+const singles = towerKinds.filter((kind) => towers[kind].parts.length === 1);
+const colors = new Set(
+  Object.entries(data.ramps).flatMap(([ramp, steps]) =>
+    steps.flatMap((_, step) => [colorCode(ramp as Ramp, step), glowCode(ramp as Ramp, step)]),
+  ),
+);
+
+describe('createGladeView', () => {
+  it('draws a whole night with every tower, using only the shared colours', () => {
+    const seen = new Set<GameEvent['type']>();
+    const view = createGladeView(readSprites());
+    const strong = { strength: 6, bonus: 0, groups: [{ enemy: 'hollow', count: 12, gap: 0.7, delay: 0 }] } as const;
+    const simulation = createSimulation(1, {
+      motes: 10_000,
+      waves: [strong, { ...strong, strength: 400, groups: [{ enemy: 'hound', count: 30, gap: 0.2, delay: 0 }] }],
+      onEvent: (event) => {
+        seen.add(event.type);
+        view.handle(event);
+      },
+    });
+    const { state } = simulation;
+    const picture = createPicture(640, 360);
+    const step = (): void => {
+      simulation.step();
+      view.update(STEP, state, 1);
+      if (state.tick % 10 > 0) return;
+      view.draw(picture, state, 1);
+      const wrong = picture.pixels.findIndex((code) => !colors.has(code));
+      expect(wrong, `pixel ${wrong} in step ${state.tick}`).toBe(-1);
+    };
+
+    // One plot for every pair of elements, next to single towers that stay as they are.
+    const pairs = singles.flatMap((a, index) => singles.slice(index).map((b) => [a, b] as const));
+    pairs.forEach(([a, b], plot) => {
+      simulation.send({ type: 'place-tower', tower: a, square: plot * 4 + 2 });
+      simulation.send({ type: 'place-tower', tower: b, square: plot * 4 + 3 });
+      simulation.send({ type: 'place-tower', tower: singles[plot % 3] as TowerKind, square: plot * 4 });
+    });
+    step();
+    const idOn = (square: number): number => state.towers.find(({ squares }) => squares.includes(square))?.id ?? -1;
+    pairs.forEach((_, plot) => simulation.send({ type: 'merge-towers', towers: [idOn(plot * 4 + 2), idOn(plot * 4 + 3)] }));
+    step();
+    expect(new Set(state.towers.map(({ kind }) => kind))).toEqual(new Set([...singles, ...pairs.map(([a, b]) => findMerge(a, b))]));
+
+    for (let count = 0; count < 6000 && state.phase !== 'lost'; count += 1) {
+      if (state.phase === 'building') simulation.send({ type: 'start-wave' });
+      step();
+    }
+    expect(state.phase).toBe('lost');
+    simulation.send({ type: 'restart' });
+    for (let count = 0; count < 30; count += 1) step();
+
+    const all: readonly GameEvent['type'][] = [
+      'tower-placed',
+      'towers-merged',
+      'tower-fired',
+      'shot-landed',
+      'tower-struck',
+      'tower-bloomed',
+      'enemy-fell',
+      'light-hurt',
+      'wave-started',
+      'wave-survived',
+      'lost',
+      'restarted',
+    ];
+    expect([...seen].sort()).toEqual([...all].sort());
+  });
+});

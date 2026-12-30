@@ -1,3 +1,4 @@
+import { distanceBetween } from './geometry';
 import type { GroundPoint } from './maps/glade';
 
 /** A spot on the path and the direction it leads in there. */
@@ -15,35 +16,35 @@ export interface Path {
   distanceTo(x: number, z: number): number;
 }
 
-/** Rounds the corners of a path (Catmull-Rom). */
-export function smoothPath(corners: readonly GroundPoint[], steps = 10): GroundPoint[] {
-  const at = (index: number): GroundPoint => {
-    const point = corners[Math.min(corners.length - 1, Math.max(0, index))];
-    if (!point) throw new Error('A path needs at least one corner');
-    return point;
-  };
-  const curve = (a: number, b: number, c: number, d: number, t: number): number =>
-    0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t ** 2 + (3 * b - a - 3 * c + d) * t ** 3);
-  const points: GroundPoint[] = [];
-  for (let i = 0; i < corners.length - 1; i += 1) {
-    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
-    for (let s = 0; s < steps; s += 1) {
-      const t = s / steps;
-      points.push({ x: curve(a.x, b.x, c.x, d.x, t), z: curve(a.z, b.z, c.z, d.z, t) });
-    }
-  }
-  points.push(at(corners.length - 1));
-  return points;
+/** How far before and after a corner enemies start to turn, in tiles. */
+const TURN = 0.8;
+
+/** Replaces every corner with a small curve, so that enemies turn instead of jumping to the side. */
+export function roundCorners(corners: readonly GroundPoint[], steps = 6): GroundPoint[] {
+  return corners.flatMap((corner, index) => {
+    const [before, after] = [corners[index - 1], corners[index + 1]];
+    if (!before || !after) return [corner];
+    const towards = (end: GroundPoint): GroundPoint => {
+      const share = Math.min(0.5, TURN / distanceBetween(corner, end));
+      return { x: corner.x + (end.x - corner.x) * share, z: corner.z + (end.z - corner.z) * share };
+    };
+    const [from, to] = [towards(before), towards(after)];
+    return Array.from({ length: steps + 1 }, (_, step) => {
+      const t = step / steps;
+      const mix = (a: number, b: number, c: number): number => (1 - t) ** 2 * a + 2 * t * (1 - t) * b + t ** 2 * c;
+      return { x: mix(from.x, corner.x, to.x), z: mix(from.z, corner.z, to.z) };
+    });
+  });
 }
 
 export function createPath(corners: readonly GroundPoint[]): Path {
-  const points = smoothPath(corners);
+  const points = roundCorners(corners);
   const pieces: { from: GroundPoint; dirX: number; dirZ: number; start: number; length: number }[] = [];
   let length = 0;
   points.forEach((to, index) => {
     const from = points[index - 1];
     if (!from) return;
-    const piece = Math.sqrt((to.x - from.x) ** 2 + (to.z - from.z) ** 2);
+    const piece = distanceBetween(from, to);
     if (piece === 0) return;
     pieces.push({ from, dirX: (to.x - from.x) / piece, dirZ: (to.z - from.z) / piece, start: length, length: piece });
     length += piece;

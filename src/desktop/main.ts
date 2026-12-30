@@ -15,7 +15,7 @@ function createWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 540,
     show: false,
-    backgroundColor: '#05070c',
+    backgroundColor: '#1d3b3a',
     webPreferences: {
       contextIsolation: true,
       sandbox: true,

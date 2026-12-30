@@ -1,6 +1,6 @@
 export interface EnemyData {
   readonly health: number;
-  /** Units per second along the path. */
+  /** Tiles per second along the path. */
   readonly speed: number;
   /** How much of the Witchlight goes out when it gets there. */
   readonly harm: number;
@@ -8,12 +8,12 @@ export interface EnemyData {
   readonly motes: number;
 }
 
-/** Fallen animals that the dark sends back, hollow. */
+/** Lost forest spirits that the dark sends to the glade. */
 export const enemies = {
-  /** A stag in a cloak of shadow. Slow and tough. */
-  hollow: { health: 60, speed: 1.7, harm: 1, motes: 5 },
-  /** A wolf that is little more than a skull and claws. Fast and frail. */
-  hound: { health: 34, speed: 3.1, harm: 1, motes: 4 },
+  /** A small deer under a big skull mask. Slow and tough. */
+  hollow: { health: 60, speed: 2.4, harm: 1, motes: 8 },
+  /** A ghost puppy with a bone mask. Fast and frail. */
+  hound: { health: 34, speed: 4.2, harm: 1, motes: 6 },
 } as const satisfies Record<string, EnemyData>;
 
 export type EnemyKind = keyof typeof enemies;

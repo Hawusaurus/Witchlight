@@ -1,44 +1,43 @@
 import { type TowerKind, towers as towerData } from './data/towers';
 import { distanceBetween } from './geometry';
-import { gladeMap, type GroundPoint } from './maps/glade';
+import { gladeMap } from './maps/glade';
 import { createPath } from './path';
 import { createSimulation, STEP_SECONDS, type SimulationOptions } from './simulation';
+import { listSquares } from './squares';
 import type { SimulationState } from './state';
 
 /** One thing a computer player saves up for. */
 export type Wish =
-  | { readonly build: TowerKind; readonly at: GroundPoint }
-  /** Binds the towers at these two spots. */
-  | { readonly bind: readonly [GroundPoint, GroundPoint] };
+  | { readonly build: TowerKind; readonly on: number }
+  /** Merges the towers on these two squares. */
+  | { readonly merge: readonly [number, number] };
 
 const HOUR = 3600 / STEP_SECONDS;
 const path = createPath(gladeMap.path);
+const squares = listSquares(gladeMap);
 
-/** Every spot where a tower can stand, the ones that see the most of the path first. */
-export function findSpots(kind: TowerKind): readonly GroundPoint[] {
-  const simulation = createSimulation(1);
-  const spots: (GroundPoint & { readonly view: number })[] = [];
-  for (let x = -22; x <= 22; x += 1) {
-    for (let z = -13; z <= 13; z += 1) {
-      if (simulation.findPlacementProblem(kind, x, z)) continue;
-      let view = 0;
-      for (let along = 0; along < path.length; along += 0.5) {
-        if (distanceBetween(path.at(along), { x, z }) <= towerData[kind].range) view += 1;
-      }
-      spots.push({ x, z, view });
-    }
+/** How much of the path a tower sees from here, in tiles. */
+function viewFrom(square: number, range: number): number {
+  const spot = squares[square];
+  let view = 0;
+  for (let along = 0; spot && along < path.length; along += 0.25) {
+    if (distanceBetween(path.at(along), spot) <= range) view += 0.25;
   }
-  return spots.sort((a, b) => b.view - a.view);
+  return view;
 }
 
-/** Two spots on both sides of the path, this far along it. */
-export function acrossPath(along: number): readonly [GroundPoint, GroundPoint] {
-  const { x, z, dirX, dirZ } = path.at(along);
-  const away = gladeMap.pathWidth / 2 + 1.1;
-  return [
-    { x: x - dirZ * away, z: z + dirX * away },
-    { x: x + dirZ * away, z: z - dirX * away },
-  ];
+/** All squares, the ones where this tower sees the most of the path first. */
+export function rankSquares(kind: TowerKind): readonly number[] {
+  const { range } = towerData[kind];
+  const view = new Map(squares.map(({ id }) => [id, viewFrom(id, range)]));
+  return squares.map(({ id }) => id).sort((a, b) => (view.get(b) ?? 0) - (view.get(a) ?? 0) || a - b);
+}
+
+/** Pairs of neighbouring squares, two for every plot, the best view first. */
+export function rankPairs(range: number): readonly (readonly [number, number])[] {
+  const pairs = gladeMap.plots.flatMap((_, plot) => [[plot * 4, plot * 4 + 1] as const, [plot * 4 + 2, plot * 4 + 3] as const]);
+  const view = ([a, b]: readonly [number, number]): number => viewFrom(a, range) + viewFrom(b, range);
+  return pairs.sort((a, b) => view(b) - view(a) || a[0] - b[0]);
 }
 
 /**
@@ -53,21 +52,21 @@ export function playNight(
 ): SimulationState {
   const simulation = createSimulation(seed, options);
   const { state } = simulation;
-  const towerAt = (spot: GroundPoint): number =>
-    state.towers.find((tower) => distanceBetween(tower, spot) < 0.01)?.id ?? -1;
+  const towerOn = (square: number): number => state.towers.find(({ squares: own }) => own.includes(square))?.id ?? -1;
   let next = 0;
 
   for (let step = 0; step < HOUR && state.phase !== 'won' && state.phase !== 'lost'; step += 1) {
     for (let wish = wishes[next]; wish; wish = wishes[next]) {
+      const pair = 'merge' in wish ? ([towerOn(wish.merge[0]), towerOn(wish.merge[1])] as const) : undefined;
       const problem =
         'build' in wish
-          ? simulation.findPlacementProblem(wish.build, wish.at.x, wish.at.z)
-          : simulation.findBindingProblem(towerAt(wish.bind[0]), towerAt(wish.bind[1]));
+          ? simulation.findPlacementProblem(wish.build, wish.on)
+          : simulation.findMergeProblem(pair?.[0] ?? -1, pair?.[1] ?? -1);
       if (problem === 'motes') break;
       next += 1;
       if (problem) continue;
-      if ('build' in wish) simulation.send({ type: 'place-tower', tower: wish.build, x: wish.at.x, z: wish.at.z });
-      else simulation.send({ type: 'bind-towers', from: towerAt(wish.bind[0]), to: towerAt(wish.bind[1]) });
+      if ('build' in wish) simulation.send({ type: 'place-tower', tower: wish.build, square: wish.on });
+      else if (pair) simulation.send({ type: 'merge-towers', towers: pair });
       break;
     }
     if (state.phase === 'building') {

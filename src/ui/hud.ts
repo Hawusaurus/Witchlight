@@ -1,540 +1,429 @@
 import {
-  type Binding,
-  type BindingKind,
-  type BindingProblem,
-  bindings,
-  findBinding,
-  type PlacementProblem,
-  type SimulationState,
+  areNeighbours,
+  type Command,
+  findMerge,
+  type GameEvent,
+  gladeMap,
+  listSquares,
+  type Simulation,
+  type Square,
+  type Tower,
   type TowerKind,
-  towers,
+  towerKinds,
+  towers as towerData,
 } from '../sim';
-import {
-  createAshes,
-  createBranches,
-  createColors,
-  createFlame,
-  createFlourish,
-  createFrame,
-  createKnot,
-  createLantern,
-  createMote,
-  createRing,
-  createThorn,
-  createWreath,
-  drawing,
-  shape,
-  svg,
-} from './drawings';
-import type { Hand, Tool } from './hand';
-import './hud.css';
+import { EMPTY, glowCode, glowing, lighter } from '../render/palette';
+import type { Picture } from '../render/picture';
+import { ENEMY_FEET, type Spot, spotOf, TILE, type TowerPlaces } from '../render/places';
+import type { Sprites } from '../render/sprites';
+import { createLettering } from './lettering';
+import { type Box, createPanels, ink, isInside } from './panels';
+import { problemTexts, texts, towerTexts } from './texts';
 
-export interface HudActions {
-  /** Puts a tool into the player's hand, or takes it away with undefined. */
-  hold(tool: Tool | undefined): void;
-  startWave(): void;
-  restart(): void;
-  /** Why these towers cannot be bound, or undefined if they can. */
-  findBindingProblem(from: number, to: number): BindingProblem | undefined;
+/** What the mouse can point at. */
+type Target =
+  | { readonly type: 'begin' | 'wave' | 'again' }
+  | { readonly type: 'card'; readonly kind: TowerKind }
+  | { readonly type: 'merge'; readonly pair: Pair }
+  | { readonly type: 'tower'; readonly tower: Tower }
+  | { readonly type: 'square'; readonly square: Square };
+
+/** Two neighbours that can become one tower. */
+interface Pair {
+  readonly towers: readonly [Tower, Tower];
+  readonly kind: TowerKind;
+  readonly x: number;
+  readonly y: number;
 }
-
-type HandView = Pick<Hand, 'tool' | 'problem'>;
 
 export interface Hud {
-  /** Call once per frame. Changes the page only where something changed. */
-  update(state: SimulationState, hand: HandView): void;
+  /** The mouse is at this pixel of the map, or has left the window. */
+  point(spot: Spot | undefined): void;
+  /** `keep` leaves the tower in the hand for the next square. */
+  click(keep: boolean): void;
+  /** Puts away what the player holds. */
+  cancel(): void;
+  /** Returns whether this key does something. */
+  press(key: string): boolean;
+  handle(event: GameEvent): void;
+  update(seconds: number): void;
+  /** Marks on the ground, below everything that stands. */
+  paintSquares(picture: Picture): void;
+  draw(picture: Picture): void;
+  /** Whether the player has a tower in the hand. */
+  readonly isHolding: boolean;
+  /** What just became important, for screen readers. */
+  readonly status: string;
 }
 
-/** Why the tool in hand does not work where the mouse is. Once the game is over the ending says it all. */
-const problemTexts = {
-  tower: {
-    path: 'Not on the path',
-    forest: 'Too deep in the forest',
-    altar: 'Too close to the Witchlight',
-    tower: 'Too close to another tower',
-    motes: 'Not enough motes',
-    over: '',
-  },
-  thread: {
-    kind: 'These two do not go together',
-    bound: 'This tower is already bound',
-    far: 'Too far apart',
-    path: 'The thread has to cross the path',
-    altar: 'Too close to the Witchlight',
-    tower: 'Another tower is in the way',
-    motes: 'Not enough motes',
-    over: '',
-  },
-} as const satisfies { tower: Record<PlacementProblem, string>; thread: Record<BindingProblem, string> };
+const CARD = { width: 34, height: 33, gap: 2 };
+const NOTE_SECONDS = 1.4;
+const kinds = towerKinds.filter((kind) => towerData[kind].parts.length === 1);
+const squares = listSquares(gladeMap);
+const neighbours = squares.flatMap((a) => squares.filter((b) => a.id < b.id && areNeighbours(a, b)).map((b) => [a, b] as const));
 
-/** What screen readers hear when two towers have been bound. */
-const bindingNews: Readonly<Record<BindingKind, string>> = {
-  brambles: 'Burning brambles grow between the two towers',
-};
+export function createHud(simulation: Simulation, sprites: Sprites, places: TowerPlaces): Hud {
+  const { state } = simulation;
+  const send = (command: Command): void => simulation.send(command);
+  const lettering = createLettering(sprites);
+  const panels = createPanels(sprites, lettering);
 
-const endings = {
-  won: { title: 'The night is over', text: 'Dawn finds the glade, and the Witchlight still burns.' },
-  lost: { title: 'The Witchlight has gone out', text: 'The glade lies cold, and the dark has come to stay.' },
-} as const;
-
-type Outcome = keyof typeof endings;
-
-/** Below this share of its strength the Witchlight is in danger. */
-const LOW_LIGHT = 0.3;
-/** Motes count up at least this fast, per second, and never take much longer than half a second. */
-const COUNT_SPEED = 30;
-const COUNT_RATE = 4;
-/** Milliseconds until the ending has come up and its button can be used. */
-const ENDING_TIME = 2600;
-
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-
-// ---------------------------------------------------------------------------
-// Building the page
-// ---------------------------------------------------------------------------
-
-function html<K extends keyof HTMLElementTagNameMap>(
-  name: K,
-  className: string,
-  ...children: (Node | string)[]
-): HTMLElementTagNameMap[K] {
-  const element = document.createElement(name);
-  element.className = className;
-  element.append(...children);
-  return element;
-}
-
-/** Text for screen readers only. */
-const spoken = (text: string): HTMLElement => html('span', 'hud-spoken', text);
-
-/** A real button. The mouse does not focus it, so that the space bar keeps starting the wave. */
-function button(className: string, press: () => void, ...children: Node[]): HTMLButtonElement {
-  const element = html('button', className, ...children);
-  element.type = 'button';
-  element.addEventListener('mousedown', (event) => event.preventDefault());
-  element.addEventListener('click', press);
-  return element;
-}
-
-/** The key that does the same. Screen readers get it from aria-keyshortcuts. */
-function createKey(name: string): HTMLElement {
-  const key = html('kbd', 'hud-key', name);
-  key.setAttribute('aria-hidden', 'true');
-  return key;
-}
-
-/** Passes a value on only when it is a new one, so that a frame without news costs nothing. */
-function watch<T>(change: (value: T, before: T | undefined) => void): (value: T) => void {
-  let known: { readonly value: T } | undefined;
-  return (value) => {
-    if (known && known.value === value) return;
-    const before = known?.value;
-    known = { value };
-    change(value, before);
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Parts of the display
-// ---------------------------------------------------------------------------
-
-interface Part {
-  readonly element: HTMLElement;
-  update(state: SimulationState): void;
-}
-
-/** The bar has the shape of a thorn. */
-const THORN_BAR = 'M1 3.4C14 0.6 44 0.4 66 2.2C80 3.2 90 3.4 99 2.4C90 6.6 78 8.6 62 9.6C40 11 14 11.4 1.6 9C0.2 7.4 0 5 1 3.4Z';
-
-/** What is left of the Witchlight, and the motes. */
-function createVitals(): Part {
-  const strength = html('span', 'hud-strength');
-  const flame = html('div', 'hud-flame-size', createFlame());
-  const flash = html('div', 'hud-emblem-flash');
-  const fill = svg('rect', { width: 100, height: 12, class: 'hud-bar-fill' });
-  const loss = svg('rect', { width: 100, height: 12, class: 'hud-bar-loss' });
-  const bar = html(
-    'div',
-    'hud-bar',
-    drawing(
-      '',
-      '0 0 100 12',
-      svg('clipPath', { id: 'hud-bar-shape' }, svg('path', { d: THORN_BAR })),
-      shape(THORN_BAR, '#0c2a2b'),
-      svg('g', { 'clip-path': 'url(#hud-bar-shape)' }, loss, fill),
-      svg('path', { d: THORN_BAR, fill: 'none', stroke: '#2f8a7e', 'stroke-width': 0.7 }),
-    ),
+  /** Sprites have some room for movement above them, which the cards leave out. */
+  const firstRows = new Map(
+    kinds.map((kind) => [kind, Math.floor((sprites[kind].frames[0]?.findIndex((code) => code !== EMPTY) ?? 0) / sprites[kind].width)]),
   );
-  const light = html('div', 'hud-light', strength, bar);
-  light.setAttribute('role', 'meter');
-  light.setAttribute('aria-label', 'Strength of the Witchlight');
-  light.setAttribute('aria-valuemin', '0');
 
-  const count = html('span', 'hud-count');
-  const mote = html('div', 'hud-mote-box', createMote());
-  const motes = html('div', 'hud-motes', mote, spoken('Motes of light: '), count);
+  let time = 0;
+  let isTitle = true;
+  let mouse: Spot | undefined;
+  let held: TowerKind | undefined;
+  /** A short message at the mouse. */
+  let note = { text: '', left: 0 };
+  /** Seconds that a sign goes on reacting to a change. */
+  const stirs = { light: 0, motes: 0 };
+  let lastMotes = state.motes;
+  let hasMerged = false;
+  let status = '';
+  let edges: Box = { x: 0, y: 0, width: 640, height: 360 };
 
-  const disc = svg('circle', { cx: 29.4, cy: 30.6, r: 24.6, fill: 'url(#hud-disc)' });
-  const emblem = html(
-    'div',
-    'hud-emblem',
-    drawing('', '0 0 59 61', disc),
-    flash,
-    createRing(),
-    flame,
-  );
-  const element = html('section', 'hud-vitals', createBranches(), emblem, light, motes);
-  element.setAttribute('aria-label', 'Witchlight');
+  const isOver = (): boolean => state.phase === 'won' || state.phase === 'lost';
+  const towerOn = ({ id }: Square): Tower | undefined => state.towers.find((tower) => tower.squares.includes(id));
 
-  let running: Animation[] = [];
-  const flinch = (): void => {
-    for (const animation of running) animation.cancel();
-    running = [flash.animate({ opacity: [1, 0] }, { duration: 700, easing: 'ease-out' })];
-    if (calm.matches) return;
-    const shake = [
-      'none',
-      'translate(-0.32em, 0.1em) rotate(-7deg) scale(0.86)',
-      'translate(0.24em, 0) rotate(5deg) scale(1.06)',
-      'translate(-0.1em, 0) rotate(-2deg)',
-      'none',
-    ];
-    running.push(
-      emblem.animate({ transform: shake }, { duration: 460, easing: 'ease-out' }),
-      strength.animate({ transform: ['scale(1.28)', 'none'] }, { duration: 420, easing: 'ease-out' }),
-    );
-  };
-
-  const showLight = watch<number>((value, before) => {
-    strength.textContent = String(value);
-    light.setAttribute('aria-valuenow', String(value));
-    if (before !== undefined && value < before) flinch();
-  });
-  const showShare = watch<number>((share) => {
-    fill.style.transform = loss.style.transform = `scaleX(${share})`;
-    flame.style.transform = `scale(${share > 0 ? 0.55 + share * 0.45 : 0})`;
-    element.classList.toggle('is-low', share <= LOW_LIGHT);
-  });
-  const showFull = watch<number>((full) => light.setAttribute('aria-valuemax', String(full)));
-  const showMotes = watch<number>((value) => (count.textContent = String(value)));
-
-  let counted: number | undefined;
-  let previous = 0;
-  const countMotes = (target: number): number => {
-    const now = performance.now();
-    const seconds = Math.min(0.1, (now - previous) / 1000);
-    previous = now;
-    if (counted === undefined || calm.matches || target <= counted) return (counted = target);
-    counted = Math.min(target, counted + Math.max(COUNT_SPEED, (target - counted) * COUNT_RATE) * seconds);
-    return Math.floor(counted);
-  };
-  const greetMotes = watch<number>((value, before) => {
-    if (before === undefined || value < before || calm.matches) return;
-    mote.animate({ transform: ['scale(1.5)', 'none'] }, { duration: 420, easing: 'ease-out' });
-  });
-
-  return {
-    element,
-    update(state) {
-      showFull(state.fullLight);
-      showLight(state.light);
-      showShare(state.light / state.fullLight);
-      greetMotes(state.motes);
-      showMotes(countMotes(state.motes));
-    },
-  };
-}
-
-function createWave(): Part {
-  const number = html('span', 'hud-wave-number');
-  const element = html('div', 'hud-wave', number, createFlourish());
-  const show = watch<string>((text) => (number.textContent = text));
-  return { element, update: (state) => show(`Wave ${state.wave} of ${state.waveCount}`) };
-}
-
-/** What the player sees of each tower, in the order of their keys. */
-const towerLooks: Readonly<Record<TowerKind, { readonly name: string; readonly draw: () => Element[] }>> = {
-  lantern: { name: 'Lantern', draw: () => [createFrame(80, 98), createLantern()] },
-  thorn: { name: 'Thorn', draw: () => [createFrame(80, 98), createThorn()] },
-};
-const towerKinds = Object.keys(towerLooks) as TowerKind[];
-
-/** The binding that players start with. */
-const firstBinding = Object.values(bindings).reduce((best, other) => (other.cost < best.cost ? other : best));
-const [firstName, secondName] = firstBinding.towers.map((kind) => towerLooks[kind].name);
-
-/** A tool that a player can pick up. */
-interface CardLook {
-  readonly tool: Tool;
-  readonly name: string;
-  readonly cost: number;
-  /** Keys that do the same. */
-  readonly keys: readonly string[];
-  readonly draw: () => Element[];
-}
-
-const bindLook: CardLook = {
-  tool: { type: 'thread' },
-  name: 'Bind',
-  cost: firstBinding.cost,
-  keys: [String(towerKinds.length + 1), 'B'],
-  draw: () => [createWreath(), createKnot(), html('span', 'hud-spark')],
-};
-const cardLooks: readonly CardLook[] = [
-  ...towerKinds.map(
-    (kind, index): CardLook => ({
-      ...towerLooks[kind],
-      tool: { type: 'tower', kind },
-      cost: towers[kind].cost,
-      keys: [String(index + 1)],
-    }),
-  ),
-  bindLook,
-];
-
-const INVITATION = `Click a ${firstName}, then a ${secondName} across the path, to bind them`;
-
-/** Whether two towers stand that could be bound, if there are enough motes. */
-function hasPair({ towers: standing }: SimulationState, { findBindingProblem }: HudActions): boolean {
-  return standing.some((tower, index) =>
-    standing.slice(index + 1).some((other) => {
-      const problem = findBindingProblem(tower.id, other.id);
-      return !problem || problem === 'motes';
-    }),
-  );
-}
-
-/** Why a card is of no use right now, wherever the mouse is. */
-const obstacleTexts = { pair: 'needs two unbound towers that go together', motes: 'not enough motes' } as const;
-
-type Obstacle = keyof typeof obstacleTexts;
-
-function findObstacle(state: SimulationState, { tool, cost }: CardLook, paired: boolean): Obstacle | undefined {
-  if (tool.type === 'thread' && !paired) return 'pair';
-  return state.motes < cost ? 'motes' : undefined;
-}
-
-const isSame = (a: Tool | undefined, b: Tool): boolean =>
-  a?.type === 'tower' && b.type === 'tower' ? a.kind === b.kind : a?.type === b.type;
-
-function createCard(look: CardLook, toggle: () => void) {
-  const { tool, name, cost, keys, draw } = look;
-  const element = button(
-    `hud-card is-${tool.type}`,
-    toggle,
-    html('span', 'hud-card-glow'),
-    ...draw(),
-    html('span', 'hud-card-name', name),
-    html('span', 'hud-price', createMote(), String(cost)),
-    ...keys.slice(0, 1).map(createKey),
-  );
-  element.setAttribute('aria-keyshortcuts', keys.join(' '));
-  const showHeld = watch<boolean>((held) => element.setAttribute('aria-pressed', String(held)));
-  const showAffordable = watch<boolean>((affordable) => element.classList.toggle('is-too-expensive', !affordable));
-  const showObstacle = watch<Obstacle | undefined>((obstacle) => {
-    element.classList.toggle('is-muted', obstacle !== undefined);
-    element.setAttribute('aria-label', `${name}, ${cost} motes${obstacle ? `, ${obstacleTexts[obstacle]}` : ''}`);
-  });
-  return {
-    element,
-    update(state: SimulationState, held: Tool | undefined, paired: boolean): void {
-      showHeld(isSame(held, tool));
-      showAffordable(state.motes >= cost);
-      showObstacle(findObstacle(state, look, paired));
-    },
-  };
-}
-
-/** Why the tool in hand does not work, or an empty text. */
-function findProblem(state: SimulationState, { tool, problem }: HandView, paired: boolean): string {
-  if (!tool) return '';
-  const texts: Readonly<Partial<Record<PlacementProblem | BindingProblem, string>>> = problemTexts[tool.type];
-  const isPoor = tool.type === 'thread' && findObstacle(state, bindLook, paired) === 'motes';
-  const reason = problem ?? (isPoor ? 'motes' : undefined);
-  return (reason && texts[reason]) ?? '';
-}
-
-/** What to do with the tool in hand. */
-function findHelp(tool: Tool, paired: boolean): string {
-  if (tool.type === 'tower') return 'Click beside the path to place it. Right-click to cancel';
-  if (!paired) return `First place a ${firstName} and a ${secondName}, one on each side of the path`;
-  const { from } = tool;
-  if (!from) return 'Click the first tower you want to bind. Right-click to cancel';
-  const partners = towerKinds.filter((kind) => findBinding(from.kind, kind)).map((kind) => towerLooks[kind].name);
-  return `Now click a ${partners.join(' or a ')} across the path`;
-}
-
-/** A framed button with a line of text, and the key that does the same. */
-function createTextButton(className: string, press: () => void) {
-  const label = html('span', 'hud-button-label');
-  const element = button(`hud-button ${className}`, press, html('span', 'hud-button-glow'), label);
-  let frame: SVGElement | undefined;
-  return {
-    element,
-    /** The width is in em, because the frame is drawn for it. */
-    write(text: string, width: number, key?: string): void {
-      label.textContent = text;
-      if (key) label.append(createKey(key));
-      element.style.width = `${width}em`;
-      frame?.remove();
-      frame = createFrame(width * 10, 36);
-      label.before(frame);
-    },
-  };
-}
-
-function createStart(startWave: () => void): Part {
-  const { element, write } = createTextButton('hud-start', startWave);
-  element.setAttribute('aria-keyshortcuts', 'Space');
-  const showLabel = watch<boolean>((first) =>
-    first ? write('Let the night begin', 17.4, 'Space') : write('Next wave', 12.4, 'Space'),
-  );
-  const showButton = watch<boolean>((building) => element.classList.toggle('is-away', !building));
-  return {
-    element,
-    update({ phase, wave }) {
-      const building = phase === 'building';
-      showButton(building);
-      // The label stays as it is while the button fades out.
-      if (building) showLabel(wave === 1);
-    },
-  };
-}
-
-/** The quiet moment after the last wave, or after the light is gone. */
-function createEnding(restart: () => void): Part {
-  const title = html('h2', 'hud-ending-title');
-  const text = html('p', 'hud-ending-text');
-  const again = createTextButton('hud-again', restart);
-  again.write('Play again', 11.4);
-  const element = html(
-    'div',
-    'hud-ending',
-    html('div', 'hud-ending-light'),
-    html('div', 'hud-ending-emblem', html('div', 'hud-ending-halo'), createFlame(), ...createAshes()),
-    title,
-    createFlourish(),
-    text,
-    again.element,
-  );
-  element.setAttribute('role', 'dialog');
-  title.id = 'hud-ending-title';
-  text.id = 'hud-ending-text';
-  element.setAttribute('aria-labelledby', title.id);
-  element.setAttribute('aria-describedby', text.id);
-
-  // The ring around the button is for those who play with the keyboard.
-  let lastInput: string | undefined;
-  for (const type of ['keydown', 'pointerdown'] as const) {
-    window.addEventListener(type, () => (lastInput = type), { capture: true });
+  /** All neighbours that can merge. Those the players cannot pay for are left out. */
+  function findPairs(): readonly Pair[] {
+    if (held || isTitle) return [];
+    return neighbours.flatMap(([a, b]): readonly Pair[] => {
+      const [first, second] = [towerOn(a), towerOn(b)];
+      const kind = first && second && first !== second && findMerge(first.kind, second.kind);
+      if (!kind || simulation.findMergeProblem(first.id, second.id)) return [];
+      // The plus sits between two towers side by side, and outside of two that stand in a column.
+      const outward = a.column === b.column ? (a.column === 0 ? -11 : 11) : 0;
+      return [{ towers: [first, second], kind, x: ((a.x + b.x) / 2) * TILE + outward, y: ((a.z + b.z) / 2) * TILE + 3 }];
+    });
   }
 
-  let waiting: ReturnType<typeof setTimeout> | undefined;
-  const show = watch<Outcome | undefined>((outcome) => {
-    clearTimeout(waiting);
-    element.classList.toggle('is-on', outcome !== undefined);
-    element.inert = outcome === undefined;
-    // The old words stay while the ending fades out.
-    if (!outcome) return;
-    element.dataset.outcome = outcome;
-    title.textContent = endings[outcome].title;
-    text.textContent = endings[outcome].text;
-    waiting = setTimeout(
-      () => again.element.focus({ preventScroll: true, focusVisible: lastInput === 'keydown' }),
-      ENDING_TIME,
-    );
-  });
-  return { element, update: ({ phase }) => show(phase === 'won' || phase === 'lost' ? phase : undefined) };
-}
-
-/** Tells screen readers about the waves, the bindings and the ending. */
-function createNews(): Part {
-  const element = html('p', 'hud-spoken');
-  element.setAttribute('role', 'status');
-  const show = watch<string>((text) => (element.textContent = text));
-  const showBinding = watch<Binding | undefined>((binding) => {
-    if (binding) element.textContent = bindingNews[binding.kind];
-  });
-  return {
-    element,
-    update({ phase, wave, waveCount, bindings: bound }) {
-      if (phase === 'won' || phase === 'lost') show(`${endings[phase].title}. ${endings[phase].text}`);
-      else show(phase === 'wave' ? `Wave ${wave} of ${waveCount} has begun` : `Wave ${wave} of ${waveCount} is next`);
-      showBinding(bound.at(-1));
-    },
+  const cardPanel = (): Box => {
+    const width = kinds.length * (CARD.width + CARD.gap) - CARD.gap + 12;
+    return { x: Math.round(edges.x + (edges.width - width) / 2), y: edges.y + edges.height - 43, width, height: 41 };
   };
-}
-
-/**
- * The in-game display. It only reads the state and passes on what the player
- * wants. Clicks go through to the game everywhere except on its buttons.
- */
-export function createHud(actions: HudActions): Hud {
-  let shown: { readonly state: SimulationState; readonly tool: Tool | undefined } | undefined;
-  /** Whether two towers could be bound. Looked up again only when towers or bindings came or went. */
-  let paired = false;
-  const findPair = watch<string>(() => (paired = shown !== undefined && hasPair(shown.state, actions)));
-  /** Whether the player has ever bound two towers. */
-  let learned = false;
-  const playing = (): boolean => shown?.state.phase === 'building' || shown?.state.phase === 'wave';
-  const toggle = ({ tool }: CardLook): void => actions.hold(isSame(shown?.tool, tool) ? undefined : tool);
-
-  const cards = cardLooks.map((look) => createCard(look, () => toggle(look)));
-  const help = html('p', 'hud-help');
-  const build = html('div', 'hud-build', help, html('div', 'hud-cards', ...cards.map(({ element }) => element)));
-  const vitals = createVitals();
-  const wave = createWave();
-  const start = createStart(() => actions.startWave());
-  const board = html('div', 'hud-board', vitals.element, wave.element, build, start.element);
-  const ending = createEnding(() => actions.restart());
-  const news = createNews();
-  const parts = [vitals, wave, start, ending, news];
-  document.body.append(html('div', 'hud', createColors(), board, ending.element, news.element));
-
-  const showBoard = watch<boolean>((on) => {
-    board.classList.toggle('is-away', !on);
-    board.inert = !on;
+  const cardBox = (index: number): Box => {
+    const { x, y } = cardPanel();
+    return { x: x + 6 + index * (CARD.width + CARD.gap), y: y + 4, width: CARD.width, height: CARD.height };
+  };
+  const waveText = (): string => (state.wave === 1 ? texts.firstWave : texts.nextWave);
+  const waveBox = (): Box => {
+    const width = lettering.measure(waveText()) + 48;
+    return { x: edges.x + edges.width - width - 6, y: edges.y + edges.height - 32, width, height: 24 };
+  };
+  const centered = (width: number, height: number, y: number): Box => ({
+    x: Math.round(edges.x + (edges.width - width) / 2),
+    y: edges.y + y,
+    width,
+    height,
   });
-  const showHelp = watch<string>((text) => {
-    help.classList.toggle('is-on', text !== '');
-    // The old words stay while the line fades out.
-    if (text) help.textContent = text;
-  });
-  const showProblem = watch<boolean>((isProblem) => help.classList.toggle('is-problem', isProblem));
-  const showInvitation = watch<boolean>((inviting) => build.classList.toggle('is-inviting', inviting));
+  const beginBox = (): Box => centered(lettering.measure(texts.begin, 'font-big') + 26, 30, 146);
+  const endingBox = (): Box => centered(224, 118, 54);
+  const againBox = (): Box => centered(lettering.measure(texts.playAgain, 'font-big') + 26, 30, 130);
 
-  window.addEventListener('keydown', (event) => {
-    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || !playing()) return;
-    if (event.key === 'Escape') {
-      if (shown?.tool) actions.hold(undefined);
-      return;
+  function findTarget(): Target | undefined {
+    if (!mouse) return undefined;
+    const { x, y } = mouse;
+    const isAt = (box: Box): boolean => isInside(box, x, y);
+    if (isTitle) return isAt(beginBox()) ? { type: 'begin' } : undefined;
+    if (isOver()) return isAt(againBox()) ? { type: 'again' } : undefined;
+    const card = kinds.findIndex((_, index) => isAt(cardBox(index)));
+    if (kinds[card]) return { type: 'card', kind: kinds[card] };
+    if (state.phase === 'building' && isAt(waveBox())) return { type: 'wave' };
+    const pair = findPairs().find((other) => Math.hypot(other.x - x, other.y - y) < 9);
+    if (pair) return { type: 'merge', pair };
+    const square = squares.find((spot) => Math.abs(spot.x * TILE - x) <= TILE / 2 && Math.abs(spot.z * TILE - y) <= TILE / 2);
+    if (held) return square && { type: 'square', square };
+    const tower = state.towers
+      .toSorted((a, b) => b.z - a.z)
+      .find((other) => {
+        const foot = places.footOf(other);
+        return Math.abs(foot.x - x) < 7 + other.squares.length * 5 && y < foot.y + 4 && y > foot.y - 26;
+      });
+    if (tower) return { type: 'tower', tower };
+    return square && { type: 'square', square };
+  }
+
+  const say = (text: string): void => {
+    note = { text, left: NOTE_SECONDS };
+  };
+
+  function hold(kind: TowerKind): void {
+    if (state.motes < towerData[kind].cost) say(problemTexts.motes);
+    else held = held === kind ? undefined : kind;
+  }
+
+  function begin(): void {
+    isTitle = false;
+    status = texts.pickHint;
+  }
+
+  function startWave(): void {
+    held = undefined;
+    send({ type: 'start-wave' });
+  }
+
+  /** A lighter circle with a dashed edge that slowly turns. */
+  function drawRange(picture: Picture, x: number, y: number, kind: TowerKind): void {
+    const radius = towerData[kind].range * TILE;
+    const steps = Math.round(radius * 6.3);
+    picture.ellipse(x, y, radius, radius, lighter);
+    for (let step = 0; step < steps; step += 1) {
+      if ((step + Math.floor(time * 10)) % 12 > 7) continue;
+      const angle = (step / steps) * Math.PI * 2;
+      picture.box(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius, 1, 2, glowCode('gold', 3));
     }
-    if (event.code === 'Space') {
-      // A focused button already reacts to the space bar by itself.
-      if (event.target instanceof HTMLButtonElement || shown?.state.phase !== 'building') return;
-      event.preventDefault();
-      actions.startWave();
-      return;
-    }
-    const names = [event.key.toUpperCase(), event.code.replace(/^(Digit|Key)/, '')];
-    const look = cardLooks.find(({ keys }) => keys.some((key) => names.includes(key)));
-    if (look) toggle(look);
-  });
+  }
+
+  function drawSigns(picture: Picture): void {
+    const sign = (x: number, icon: 'icon-light' | 'icon-mote' | 'icon-night', text: string, stir: number, color = ink.dark): number => {
+      const width = lettering.measure(text) + 27;
+      const y = edges.y + 6 + (stir > 0 ? Math.round(Math.sin(stir * 40)) : 0);
+      const left = x < 0 ? edges.x + edges.width + x - width : edges.x + x;
+      panels.frame(picture, 'panel-wood', { x: left, y, width, height: 20 });
+      panels.put(picture, icon, left + 6, y + 4);
+      lettering.write(picture, text, left + 20, y + 6, color);
+      return x + width + 4;
+    };
+    const next = sign(6, 'icon-light', String(state.light), stirs.light, stirs.light > 0 ? ink.alarm : ink.dark);
+    sign(next, 'icon-mote', String(state.motes), stirs.motes);
+    sign(-6, 'icon-night', `${state.wave}/${state.waveCount}`, 0);
+  }
+
+  function drawCards(picture: Picture, target: Target | undefined): void {
+    panels.frame(picture, 'panel-wood', cardPanel());
+    kinds.forEach((kind, index) => {
+      const box = cardBox(index);
+      const { cost } = towerData[kind];
+      const affordable = state.motes >= cost;
+      const isHovered = target?.type === 'card' && target.kind === kind;
+      panels.frame(picture, held === kind ? 'card-selected' : affordable ? 'card' : 'card-disabled', box);
+      // Only the upper part of the tower fits, so it looks out of a window.
+      const sprite = sprites[kind];
+      const lift = isHovered || held === kind ? 1 : 0;
+      const pixels = sprite.frames[held === kind ? Math.floor(time * 5) % sprite.frames.length : 0];
+      const top = box.y + 4 - lift - (firstRows.get(kind) ?? 0);
+      for (let row = firstRows.get(kind) ?? 0; pixels && row < box.y + box.height - 2 - top; row += 1) {
+        for (let column = 0; column < sprite.width; column += 1) {
+          const code = pixels[row * sprite.width + column] ?? EMPTY;
+          const x = box.x + 17 - sprite.anchorX + column;
+          if (code !== EMPTY && x > box.x + 1 && x < box.x + box.width - 2) picture.dot(x, top + row, glowing[code] ?? code);
+        }
+      }
+      const price = String(cost);
+      const width = lettering.measure(price) + 3;
+      picture.box(box.x + box.width - 2 - width, box.y + box.height - 12, width, 10, ink.dark);
+      const color = affordable ? glowCode('gold', 2) : glowCode('bone', 0);
+      lettering.write(picture, price, box.x + box.width - width, box.y + box.height - 11, color);
+      lettering.write(picture, String(index + 1), box.x + 3, box.y + 3, ink.soft);
+    });
+  }
+
+  function drawButton(picture: Picture, box: Box, text: string, isHovered: boolean, big = false): void {
+    panels.frame(picture, isHovered ? 'button-hover' : 'button', box);
+    lettering.write(picture, text, box.x + (big ? 13 : 10), box.y + (big ? 6 : 7), ink.dark, big ? 'font-big' : 'font');
+  }
+
+  function drawTitle(picture: Picture, target: Target | undefined): void {
+    const { x, y } = centered(sprites.logo.width, 0, 58);
+    panels.put(picture, 'logo', x, y + Math.round(Math.sin(time * 1.6) * 2));
+    drawButton(picture, beginBox(), texts.begin, target?.type === 'begin', true);
+    const hint = centered(lettering.measure(texts.fullScreen), 0, 340);
+    lettering.write(picture, texts.fullScreen, hint.x + 1, hint.y + 1, glowCode('line', 0));
+    lettering.write(picture, texts.fullScreen, hint.x, hint.y, ink.light);
+  }
+
+  function drawEnding(picture: Picture, target: Target | undefined): void {
+    const { title, about } = state.phase === 'won' ? texts.won : texts.lost;
+    const box = endingBox();
+    panels.frame(picture, 'panel-paper', box);
+    const middle = box.x + box.width / 2;
+    lettering.write(picture, title, Math.round(middle - lettering.measure(title, 'font-big') / 2), box.y + 12, ink.dark, 'font-big');
+    lettering.wrap(about, box.width - 40).forEach((line, index) => {
+      lettering.write(picture, line, Math.round(middle - lettering.measure(line) / 2), box.y + 38 + index * 12, ink.soft);
+    });
+    drawButton(picture, againBox(), texts.playAgain, target?.type === 'again', true);
+  }
+
+  /** Tells new players what to do next. */
+  function findHint(): string | undefined {
+    if (held || state.phase !== 'building') return undefined;
+    if (state.towers.length === 0 && state.wave === 1) return texts.pickHint;
+    return !hasMerged && findPairs().length > 0 ? texts.mergeHint : undefined;
+  }
 
   return {
-    update(state, hand) {
-      const { tool } = hand;
-      shown = { state, tool };
-      learned ||= state.bindings.length > 0;
-      for (const part of parts) part.update(state);
-      findPair(`${state.towers.at(-1)?.id} ${state.bindings.length}`);
-      for (const card of cards) card.update(state, tool, paired);
-      const inviting = !learned && !tool && !findObstacle(state, bindLook, paired);
-      const problem = findProblem(state, hand, paired);
-      const text = problem || (tool ? findHelp(tool, paired) : inviting ? INVITATION : '');
-      showInvitation(inviting);
-      showHelp(text);
-      if (text) showProblem(problem !== '');
-      showBoard(playing());
+    get isHolding() {
+      return held !== undefined;
+    },
+    get status() {
+      return status;
+    },
+
+    point(spot) {
+      mouse = spot;
+    },
+
+    click(keep) {
+      const target = findTarget();
+      switch (target?.type) {
+        case 'begin':
+          return begin();
+        case 'wave':
+          return startWave();
+        case 'again':
+          return send({ type: 'restart' });
+        case 'card':
+          return hold(target.kind);
+        case 'merge': {
+          const [first, second] = target.pair.towers;
+          return send({ type: 'merge-towers', towers: [first.id, second.id] });
+        }
+        case 'square': {
+          if (!held) return;
+          const problem = simulation.findPlacementProblem(held, target.square.id);
+          if (problem) return say(problemTexts[problem]);
+          send({ type: 'place-tower', tower: held, square: target.square.id });
+          if (!keep || state.motes < 2 * towerData[held].cost) held = undefined;
+          return;
+        }
+        default:
+          held = undefined;
+      }
+    },
+
+    cancel() {
+      held = undefined;
+    },
+
+    press(key) {
+      if (key === ' ' || key === 'Enter') {
+        if (isTitle) begin();
+        else if (isOver()) send({ type: 'restart' });
+        else if (state.phase === 'building') startWave();
+        return true;
+      }
+      if (key === 'Escape') {
+        held = undefined;
+        return true;
+      }
+      const kind = kinds[Number(key) - 1];
+      if (!kind || isTitle || isOver()) return false;
+      hold(kind);
+      return true;
+    },
+
+    handle(event) {
+      switch (event.type) {
+        case 'light-hurt':
+          stirs.light = 0.4;
+          return;
+        case 'tower-placed':
+          status = `${towerTexts[event.tower.kind].name} placed`;
+          return;
+        case 'towers-merged':
+          hasMerged = true;
+          status = `Merged into ${towerTexts[event.tower.kind].name}`;
+          return;
+        case 'wave-started':
+          status = `Wave ${state.wave} of ${state.waveCount}`;
+          return;
+        case 'wave-survived':
+          status = `Wave survived. ${state.motes} motes, ${state.light} light`;
+          return;
+        case 'won':
+        case 'lost':
+          held = undefined;
+          status = `${texts[event.type].title}. ${texts[event.type].about}`;
+          return;
+        case 'restarted':
+          status = texts.pickHint;
+          return;
+        default:
+      }
+    },
+
+    update(seconds) {
+      time += seconds;
+      note.left = Math.max(0, note.left - seconds);
+      stirs.light = Math.max(0, stirs.light - seconds);
+      stirs.motes = state.motes > lastMotes ? 0.12 : Math.max(0, stirs.motes - seconds);
+      lastMotes = state.motes;
+    },
+
+    paintSquares(picture) {
+      if (isTitle) return;
+      const target = findTarget();
+      if (target?.type === 'tower') {
+        const { x, y } = spotOf(target.tower);
+        drawRange(picture, x, y + ENEMY_FEET, target.tower.kind);
+      }
+      if (target?.type === 'merge') {
+        const [a, b] = target.pair.towers;
+        const { x, y } = spotOf({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
+        drawRange(picture, x, y + ENEMY_FEET, target.pair.kind);
+      }
+      if (!held) return;
+      const pulse = Math.sin(time * 5) > 0;
+      for (const square of squares) {
+        if (towerOn(square)) continue;
+        const [x, y] = [(square.x - 0.5) * TILE, (square.z - 0.5) * TILE];
+        picture.box(x + 1, y + 1, 14, 13, lighter);
+        if (!pulse) continue;
+        for (const [dotX, dotY] of [[1, 1], [14, 1], [1, 13], [14, 13]] as const) {
+          picture.dot(x + dotX, y + dotY, glowCode('gold', 3));
+        }
+      }
+      if (target?.type !== 'square' || towerOn(target.square)) return;
+      const { x, y } = spotOf(target.square);
+      drawRange(picture, x, y + ENEMY_FEET, held);
+      for (const [cornerX, cornerY] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+        picture.box(cornerX < 0 ? x - 8 : x + 3, y + cornerY * 7 - 1, 5, 2, glowCode('bone', 2));
+        picture.box(x + cornerX * 7 - 1, cornerY < 0 ? y - 8 : y + 3, 2, 5, glowCode('bone', 2));
+      }
+    },
+
+    draw(screen) {
+      edges = { x: screen.left, y: screen.top, width: screen.width, height: screen.height };
+      const target = findTarget();
+      if (isTitle) return drawTitle(screen, target);
+
+      if (held && target?.type === 'square' && !towerOn(target.square)) {
+        const { x, y } = places.footOn([target.square.id]);
+        screen.stamp(sprites[held], time * 5, x, y - 1 - Math.round(Math.sin(time * 6) + 1), { recolor: glowing });
+      }
+      const pairs = isOver() ? [] : findPairs();
+      pairs.forEach(({ x, y }, index) => panels.put(screen, 'icon-merge', x - 6, y - 6, time * 6 + index));
+
+      drawSigns(screen);
+      if (isOver()) return drawEnding(screen, target);
+      drawCards(screen, target);
+      if (state.phase === 'building') {
+        const box = waveBox();
+        drawButton(screen, box, waveText(), target?.type === 'wave');
+        panels.put(screen, 'icon-key-space', box.x + box.width - 33, box.y + 5);
+      }
+
+      const panel = cardPanel();
+      if (target?.type === 'card') {
+        const box = cardBox(kinds.indexOf(target.kind));
+        panels.about(screen, target.kind, box.x + box.width / 2, panel.y - 1, { size: 'card' });
+      } else if (target?.type === 'merge') {
+        const { kind, x, y } = target.pair;
+        panels.about(screen, kind, x, y - 38, { price: towerData[kind].cost });
+      } else if (target?.type === 'tower') {
+        const foot = places.footOf(target.tower);
+        const size = state.phase === 'wave' ? 'name' : 'tower';
+        panels.about(screen, target.tower.kind, foot.x, foot.y - sprites[target.tower.kind].height + 6, { size });
+      } else if (note.left <= 0) {
+        const hint = findHint();
+        if (hint) panels.say(screen, hint, panel.x + panel.width / 2, panel.y - 1);
+      }
+      if (note.left > 0 && mouse) panels.say(screen, note.text, mouse.x, mouse.y - 6);
     },
   };
 }

@@ -1,0 +1,104 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createPicture } from '../render/picture';
+import { createTowerPlaces, TILE } from '../render/places';
+import { readSprites } from '../render/test-sprites';
+import { createSimulation, findMerge, gladeMap, listSquares, type Simulation, towers } from '../sim';
+import { createHud, type Hud } from './hud';
+import { createLettering } from './lettering';
+
+const sprites = readSprites();
+const squares = listSquares(gladeMap);
+
+describe('createHud', () => {
+  let simulation: Simulation;
+  let hud: Hud;
+  const step = (): void => {
+    simulation.step();
+    hud.update(1 / 30);
+    hud.draw(createPicture(640, 360));
+  };
+  const clickAt = (x: number, y: number, keep = false): void => {
+    hud.point({ x, y });
+    hud.click(keep);
+    step();
+  };
+  const clickSquare = (id: number, keep = false): void => {
+    const { x = 0, z = 0 } = squares[id] ?? {};
+    clickAt(x * TILE, z * TILE, keep);
+  };
+
+  beforeEach(() => {
+    simulation = createSimulation(1, { motes: 1000, onEvent: (event) => hud?.handle(event) });
+    hud = createHud(simulation, sprites, createTowerPlaces(gladeMap));
+    step();
+    hud.press(' ');
+    step();
+  });
+
+  it('starts with the title, and only then with the night', () => {
+    expect(simulation.state.phase).toBe('building');
+    hud.press(' ');
+    step();
+    expect(simulation.state.phase).toBe('wave');
+  });
+
+  it('places the tower that the player picked', () => {
+    hud.press('1');
+    expect(hud.isHolding).toBe(true);
+    clickSquare(8);
+    expect(simulation.state.towers).toMatchObject([{ kind: 'lantern', squares: [8] }]);
+    expect(hud.isHolding).toBe(false);
+  });
+
+  it('keeps the tower in the hand if the player wants that', () => {
+    hud.press('2');
+    clickSquare(8, true);
+    clickSquare(9, true);
+    expect(simulation.state.towers).toHaveLength(2);
+    hud.press('Escape');
+    expect(hud.isHolding).toBe(false);
+  });
+
+  it('picks a tower from its card', () => {
+    clickAt(320, 340);
+    clickSquare(12);
+    expect(simulation.state.towers).toMatchObject([{ kind: 'thorn' }]);
+  });
+
+  it('merges two neighbours with a click on the plus between them', () => {
+    hud.press('1');
+    clickSquare(8);
+    hud.press('3');
+    clickSquare(9);
+    const [a, b] = [squares[8], squares[9]];
+    clickAt((((a?.x ?? 0) + (b?.x ?? 0)) / 2) * TILE, (a?.z ?? 0) * TILE + 3);
+    expect(simulation.state.towers).toMatchObject([{ kind: findMerge('lantern', 'crescent'), squares: [8, 9] }]);
+    expect(hud.status).toContain('Eclipse');
+  });
+
+  it('does not take a tower the players cannot pay for', () => {
+    simulation = createSimulation(1, { motes: towers.thorn.cost });
+    hud = createHud(simulation, sprites, createTowerPlaces(gladeMap));
+    hud.press(' ');
+    hud.press('1');
+    expect(hud.isHolding).toBe(false);
+    hud.press('2');
+    expect(hud.isHolding).toBe(true);
+  });
+});
+
+describe('createLettering', () => {
+  const { measure, wrap } = createLettering(sprites);
+
+  it('breaks lines between words', () => {
+    const lines = wrap('Its pollen sends enemies to sleep.', 80);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join(' ')).toBe('Its pollen sends enemies to sleep.');
+    for (const line of lines) expect(measure(line)).toBeLessThanOrEqual(80);
+  });
+
+  it('knows that an i is narrower than an m', () => {
+    expect(measure('i')).toBeLessThan(measure('m'));
+    expect(measure('mm')).toBe(2 * measure('m'));
+  });
+});

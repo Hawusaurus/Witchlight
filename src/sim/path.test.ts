@@ -26,9 +26,11 @@ describe('createPath', () => {
     for (let distance = 0; distance + 0.1 < path.length; distance += 0.1) {
       const from = path.at(distance);
       const to = path.at(distance + 0.1);
-      expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeGreaterThan(0.09);
+      expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeGreaterThan(0.085);
       expect(path.distanceTo(from.x, from.z)).toBeCloseTo(0, 5);
     }
-    expect(path.at(path.length)).toMatchObject(gladeMap.witchlight);
+    const end = path.at(path.length);
+    expect(end.x).toBeCloseTo(gladeMap.path.at(-1)?.x ?? 0, 6);
+    expect(end.z).toBeCloseTo(gladeMap.path.at(-1)?.z ?? 0, 6);
   });
 });

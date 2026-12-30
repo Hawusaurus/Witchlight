@@ -1,32 +1,22 @@
-import { bindings as bindingData, findBinding } from './data/bindings';
 import { enemies as enemyData, type EnemyKind } from './data/enemies';
-import { type TowerKind, towers as towerData } from './data/towers';
+import { type BurnData, findMerge, type ShotData, type TowerKind, towers as towerData } from './data/towers';
 import { gladeWaves, type Wave } from './data/waves';
-import { distanceBetween, distanceToLine } from './geometry';
+import { distanceBetween } from './geometry';
 import { type GameMap, gladeMap } from './maps/glade';
 import { createPath } from './path';
 import { createRandom } from './random';
-import type {
-  Binding,
-  BindingProblem,
-  Command,
-  Enemy,
-  GameEvent,
-  PlacementProblem,
-  Shot,
-  SimulationState,
-  Tower,
-} from './state';
+import { areNeighbours, listSquares, type Square } from './squares';
+import type { Command, Enemy, GameEvent, MergeProblem, PlacementProblem, Shot, SimulationState, Tower } from './state';
 
 export const STEP_SECONDS = 1 / 30;
 
 /** A new tower grows this long before it can fire. */
 export const GROWTH_SECONDS = 0.9;
 
-/** The hedge between two bound towers grows this long before it catches anyone. */
-export const BINDING_GROWTH_SECONDS = 1.4;
+/** Seconds that an enemy stays awake after it has slept, however much pollen there is. */
+export const AWAKE_SECONDS = 3;
 
-export const START_MOTES = 130;
+export const START_MOTES = 150;
 export const FULL_LIGHT = 20;
 
 export interface SimulationOptions {
@@ -41,10 +31,10 @@ export interface Simulation {
   readonly state: SimulationState;
   /** Queues a command. It takes effect in the next step. */
   send(command: Command): void;
-  /** Why this tower cannot be placed here, or undefined if it can. */
-  findPlacementProblem(tower: TowerKind, x: number, z: number): PlacementProblem | undefined;
-  /** Why these towers cannot be bound, or undefined if they can. */
-  findBindingProblem(from: number, to: number): BindingProblem | undefined;
+  /** Why this tower cannot stand on this square, or undefined if it can. */
+  findPlacementProblem(tower: TowerKind, square: number): PlacementProblem | undefined;
+  /** Why these towers cannot merge, or undefined if they can. */
+  findMergeProblem(first: number, second: number): MergeProblem | undefined;
   /** Moves the game forward by STEP_SECONDS. */
   step(): void;
 }
@@ -56,38 +46,38 @@ interface Walker extends Writable<Enemy> {
   readonly speed: number;
   /** Damage per second while it burns. */
   burn: number;
+  /** Seconds until pollen works on it again. */
+  awake: number;
 }
 interface Shooter extends Tower {
   /** Seconds until it has finished growing. */
   growing: number;
   /** Seconds until it can shoot or strike again. */
   wait: number;
+  /** Seconds until it can bloom again. */
+  pollenWait: number;
+  /** How many shots it has fired. */
+  fired: number;
 }
-interface Hedge extends Binding {
-  growing: number;
+interface Flight extends Writable<Shot> {
+  readonly targetId: number;
+  readonly data: ShotData;
 }
 
 /** How far from the middle of the path enemies walk at most. */
-const WIDEST_LANE = 0.7;
+const WIDEST_LANE = 0.35;
 /** Every enemy is up to this much faster or slower than its kind. */
 const SPEED_SPREAD = 0.07;
-
-/** A hedge has to come this close to the middle of the path to count as growing across it. */
-const CROSSING = 0.3;
 
 export function createSimulation(seed: number, options: SimulationOptions = {}): Simulation {
   const { map = gladeMap, waves = gladeWaves, motes = START_MOTES, onEvent } = options;
   const random = createRandom(seed);
   const path = createPath(map.path);
-  /** Enemies reach the Witchlight at the edge of its altar. */
-  const goal = path.length - map.altarRadius * 0.8;
-  /** The middle of the path, in steps small enough to notice every hedge that crosses it. */
-  const middle = Array.from({ length: Math.ceil(goal / (CROSSING / 2)) }, (_, i) => path.at((i * CROSSING) / 2));
+  const squares = listSquares(map);
 
   const walkers: Walker[] = [];
   const shooters: Shooter[] = [];
-  const hedges: Hedge[] = [];
-  const shots: Writable<Shot>[] = [];
+  const shots: Flight[] = [];
   const commands: Command[] = [];
   /** Enemies of the running wave that are still to come, next one last. */
   let coming: { readonly enemy: EnemyKind; readonly at: number }[] = [];
@@ -104,54 +94,61 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     motes,
     enemies: walkers,
     towers: shooters,
-    bindings: hedges,
     shots,
   };
 
   const nextId = (): number => (lastId += 1);
 
-  function findPlacementProblem(kind: TowerKind, x: number, z: number): PlacementProblem | undefined {
-    if (state.phase === 'won' || state.phase === 'lost') return 'over';
-    const { radius, cost } = towerData[kind];
-    const toPath = path.distanceTo(x, z);
-    const toLight = distanceBetween({ x, z }, map.witchlight);
-    if (toLight < map.altarRadius + radius) return 'altar';
-    if (toPath < map.pathWidth / 2 + radius) return 'path';
-    if (toPath > map.buildReach && toLight > map.gladeRadius - radius) return 'forest';
-    if (Math.abs(x) > map.width / 2 - radius || Math.abs(z) > map.depth / 2 - radius) return 'forest';
-    if (shooters.some((other) => distanceBetween(other, { x, z }) < radius + towerData[other.kind].radius)) return 'tower';
-    return state.motes < cost ? 'motes' : undefined;
+  const isOver = (): boolean => state.phase === 'won' || state.phase === 'lost';
+  const findTower = (id: number): Shooter | undefined => shooters.find((tower) => tower.id === id);
+
+  function findPlacementProblem(kind: TowerKind, square: number): PlacementProblem | undefined {
+    if (isOver()) return 'over';
+    if (towerData[kind].parts.length > 1) return 'kind';
+    if (!squares[square] || shooters.some((tower) => tower.squares.includes(square))) return 'taken';
+    return state.motes < towerData[kind].cost ? 'motes' : undefined;
   }
 
-  function findBindingProblem(from: number, to: number): BindingProblem | undefined {
-    if (state.phase === 'won' || state.phase === 'lost') return 'over';
-    const a = shooters.find(({ id }) => id === from);
-    const b = shooters.find(({ id }) => id === to);
-    if (hedges.some(({ towers }) => towers.some((tower) => tower === a || tower === b))) return 'bound';
-    const kind = a && b && findBinding(a.kind, b.kind);
+  function squaresOf(tower: Tower): readonly Square[] {
+    return squares.filter(({ id }) => tower.squares.includes(id));
+  }
+
+  function findMergeProblem(first: number, second: number): MergeProblem | undefined {
+    if (isOver()) return 'over';
+    const [a, b] = [findTower(first), findTower(second)];
+    if (!a || !b || !squaresOf(a).some((own) => squaresOf(b).some((other) => areNeighbours(own, other)))) return 'apart';
+    const kind = findMerge(a.kind, b.kind);
     if (!kind) return 'kind';
-    const { span, cost } = bindingData[kind];
-    if (distanceBetween(a, b) > span) return 'far';
-    if (distanceToLine(map.witchlight, a, b) < map.altarRadius) return 'altar';
-    if (!middle.some((spot) => distanceToLine(spot, a, b) < CROSSING)) return 'path';
-    const blocked = shooters.some(
-      (other) => other !== a && other !== b && distanceToLine(other, a, b) < towerData[other.kind].radius,
-    );
-    if (blocked) return 'tower';
-    return state.motes < cost ? 'motes' : undefined;
+    return state.motes < towerData[kind].cost ? 'motes' : undefined;
   }
 
-  function bind(from: number, to: number): void {
-    if (findBindingProblem(from, to)) return;
-    const a = shooters.find(({ id }) => id === from);
-    const b = shooters.find(({ id }) => id === to);
-    const kind = a && b && findBinding(a.kind, b.kind);
-    if (!kind) return;
-    state.motes -= bindingData[kind].cost;
-    const towers = a.kind === bindingData[kind].towers[0] ? ([a, b] as const) : ([b, a] as const);
-    const binding: Hedge = { id: nextId(), kind, towers, growing: BINDING_GROWTH_SECONDS };
-    hedges.push(binding);
-    onEvent?.({ type: 'towers-bound', binding });
+  /** Lets a tower grow on these squares. */
+  function build(kind: TowerKind, on: readonly number[]): Shooter {
+    const spots = squares.filter(({ id }) => on.includes(id));
+    const middle = (axis: 'x' | 'z'): number => spots.reduce((sum, spot) => sum + spot[axis], 0) / spots.length;
+    const tower: Shooter = {
+      id: nextId(),
+      kind,
+      squares: spots.map(({ id }) => id),
+      x: middle('x'),
+      z: middle('z'),
+      growing: GROWTH_SECONDS,
+      wait: 0,
+      pollenWait: 0,
+      fired: 0,
+    };
+    state.motes -= towerData[kind].cost;
+    shooters.push(tower);
+    return tower;
+  }
+
+  function merge(first: number, second: number): void {
+    const [a, b] = [findTower(first), findTower(second)];
+    const kind = a && b && findMerge(a.kind, b.kind);
+    if (!kind || findMergeProblem(first, second)) return;
+    for (const part of [a, b]) shooters.splice(shooters.indexOf(part), 1);
+    const tower = build(kind, [...a.squares, ...b.squares]);
+    onEvent?.({ type: 'towers-merged', parts: [a, b], tower });
   }
 
   function startWave(): void {
@@ -170,7 +167,6 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
   function restart(): void {
     walkers.length = 0;
     shooters.length = 0;
-    hedges.length = 0;
     shots.length = 0;
     coming = [];
     Object.assign(state, { phase: 'building', wave: 1, light: FULL_LIGHT, motes });
@@ -180,16 +176,13 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
   function run(command: Command): void {
     switch (command.type) {
       case 'place-tower': {
-        const { tower: kind, x, z } = command;
-        if (findPlacementProblem(kind, x, z)) return;
-        state.motes -= towerData[kind].cost;
-        const tower: Shooter = { id: nextId(), kind, x, z, growing: GROWTH_SECONDS, wait: 0 };
-        shooters.push(tower);
+        if (findPlacementProblem(command.tower, command.square)) return;
+        const tower = build(command.tower, [command.square]);
         onEvent?.({ type: 'tower-placed', tower });
         return;
       }
-      case 'bind-towers':
-        return bind(command.from, command.to);
+      case 'merge-towers':
+        return merge(...command.towers);
       case 'start-wave':
         return startWave();
       case 'restart':
@@ -226,6 +219,8 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       dirZ: 0,
       burning: 0,
       burn: 0,
+      sleeping: 0,
+      awake: 0,
     };
     place(walker);
     walker.previousX = walker.x;
@@ -244,30 +239,26 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
 
   /** The share of its speed that an enemy keeps. Several towers do not add up: the strongest one counts. */
   function paceOf(walker: Walker): number {
+    if (walker.sleeping > 0) return 0;
     let pace = 1;
     for (const tower of shooters) {
       const { thorns, range } = towerData[tower.kind];
       if (thorns && tower.growing <= 0 && distanceBetween(walker, tower) <= range) pace = Math.min(pace, thorns.pace);
     }
-    for (const { kind, growing, towers } of hedges) {
-      const { wall } = bindingData[kind];
-      if (growing <= 0 && distanceToLine(walker, ...towers) <= wall.reach) pace = Math.min(pace, wall.pace);
-    }
     return pace;
   }
 
+  /** Sets an enemy on fire. The hotter fire counts. */
+  function light(walker: Walker, { damage, seconds }: BurnData): void {
+    if (walker.burning > 0 && walker.burn > damage) return;
+    walker.burn = damage;
+    walker.burning = seconds;
+  }
+
   function burnEnemies(): void {
-    for (const hedge of hedges) {
-      hedge.growing = Math.max(0, hedge.growing - STEP_SECONDS);
-      if (hedge.growing > 0) continue;
-      const { wall } = bindingData[hedge.kind];
-      for (const walker of walkers) {
-        if (distanceToLine(walker, ...hedge.towers) > wall.reach) continue;
-        walker.burning = wall.afterburn;
-        walker.burn = wall.burn;
-      }
-    }
     for (const walker of [...walkers]) {
+      walker.awake = Math.max(0, walker.awake - STEP_SECONDS);
+      walker.sleeping = Math.max(0, walker.sleeping - STEP_SECONDS);
       if (walker.burning <= 0) continue;
       walker.burning = Math.max(0, walker.burning - STEP_SECONDS);
       hurt(walker, walker.burn * STEP_SECONDS);
@@ -283,18 +274,38 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     for (const walker of [...walkers]) {
       walker.distance += walker.speed * paceOf(walker) * STEP_SECONDS;
       place(walker);
-      if (walker.distance < goal) continue;
+      if (walker.distance < path.length) continue;
       walkers.splice(walkers.indexOf(walker), 1);
       state.light = Math.max(0, state.light - enemyData[walker.kind].harm);
       onEvent?.({ type: 'light-hurt', enemy: walker });
     }
   }
 
+  const closestToLight = (a: Walker, b: Walker): number => b.distance - a.distance;
+
   /** Aims at the enemy in range that is closest to the Witchlight. */
-  function shoot(tower: Shooter, inRange: readonly Walker[]): void {
-    const target = inRange.reduce((best, walker) => (walker.distance > best.distance ? walker : best));
-    const { x, z } = tower;
-    const shot = { id: nextId(), towerId: tower.id, targetId: target.id, x, z, previousX: x, previousZ: z };
+  function shoot(tower: Shooter, volley: readonly ShotData[], inRange: readonly Walker[]): void {
+    const [target] = inRange.toSorted(closestToLight);
+    const turn = tower.fired % volley.length;
+    const data = volley[turn];
+    if (!target || !data) return;
+    const { id: towerId, kind, x, z } = tower;
+    const shot: Flight = {
+      id: nextId(),
+      towerId,
+      kind,
+      turn,
+      targetId: target.id,
+      data,
+      x,
+      z,
+      previousX: x,
+      previousZ: z,
+      aimX: target.x,
+      aimZ: target.z,
+    };
+    tower.fired += 1;
+    tower.wait = data.reload;
     shots.push(shot);
     onEvent?.({ type: 'tower-fired', tower, shot });
   }
@@ -303,43 +314,61 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     for (const tower of shooters) {
       tower.growing = Math.max(0, tower.growing - STEP_SECONDS);
       tower.wait = Math.max(0, tower.wait - STEP_SECONDS);
-      if (tower.growing > 0 || tower.wait > 0) continue;
-      const { range, shot, thorns } = towerData[tower.kind];
+      tower.pollenWait = Math.max(0, tower.pollenWait - STEP_SECONDS);
+      if (tower.growing > 0) continue;
+      const { range, shots: volley, thorns, pollen } = towerData[tower.kind];
       const inRange = walkers.filter((walker) => distanceBetween(walker, tower) <= range);
-      if (inRange.length === 0) continue;
-      if (shot) {
-        tower.wait = shot.reload;
-        shoot(tower, inRange);
+      if (pollen && tower.pollenWait <= 0) {
+        const tired = inRange.filter(({ sleeping, awake }) => sleeping <= 0 && awake <= 0);
+        const sleepers = tired.sort(closestToLight).slice(0, pollen.count);
+        const seconds = pollen.seconds + pollen.rise * (state.wave - 1);
+        for (const walker of sleepers) Object.assign(walker, { sleeping: seconds, awake: seconds + AWAKE_SECONDS });
+        if (sleepers.length > 0) {
+          tower.pollenWait = pollen.reload;
+          onEvent?.({ type: 'tower-bloomed', tower, enemies: sleepers });
+        }
       }
+      if (inRange.length === 0 || tower.wait > 0) continue;
+      if (volley) shoot(tower, volley, inRange);
       if (thorns) {
         tower.wait = thorns.reload;
         onEvent?.({ type: 'tower-struck', tower, enemies: inRange });
-        for (const walker of inRange) hurt(walker, thorns.damage);
+        for (const walker of inRange) {
+          if (thorns.burn) light(walker, thorns.burn);
+          hurt(walker, thorns.damage);
+        }
       }
+    }
+  }
+
+  function land(shot: Flight): void {
+    const { damage, rise = 0, burn, splash = 0 } = shot.data;
+    const spot = { x: shot.x, z: shot.z };
+    const hit = walkers.filter((walker) => walker.id === shot.targetId || distanceBetween(walker, spot) <= splash);
+    onEvent?.({ type: 'shot-landed', shot, enemies: hit });
+    for (const walker of hit) {
+      if (burn) light(walker, burn);
+      hurt(walker, damage * (1 + rise * (state.wave - 1)));
     }
   }
 
   function moveShots(): void {
     for (const shot of [...shots]) {
       const target = walkers.find(({ id }) => id === shot.targetId);
-      const tower = shooters.find(({ id }) => id === shot.towerId);
-      const data = tower && towerData[tower.kind].shot;
-      if (!target || !data) {
-        shots.splice(shots.indexOf(shot), 1);
-        continue;
-      }
-      const reach = data.speed * STEP_SECONDS;
-      const left = distanceBetween(shot, target);
+      if (target) Object.assign(shot, { aimX: target.x, aimZ: target.z });
+      const reach = shot.data.speed * STEP_SECONDS;
+      const left = distanceBetween(shot, { x: shot.aimX, z: shot.aimZ });
       shot.previousX = shot.x;
       shot.previousZ = shot.z;
       if (left > reach) {
-        shot.x += ((target.x - shot.x) / left) * reach;
-        shot.z += ((target.z - shot.z) / left) * reach;
+        shot.x += ((shot.aimX - shot.x) / left) * reach;
+        shot.z += ((shot.aimZ - shot.z) / left) * reach;
         continue;
       }
+      shot.x = shot.aimX;
+      shot.z = shot.aimZ;
       shots.splice(shots.indexOf(shot), 1);
-      onEvent?.({ type: 'enemy-hit', enemy: target, shot });
-      hurt(target, data.damage);
+      land(shot);
     }
   }
 
@@ -365,7 +394,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     state,
     send: (command) => void commands.push(command),
     findPlacementProblem,
-    findBindingProblem,
+    findMergeProblem,
     step() {
       state.tick += 1;
       for (const command of commands.splice(0)) run(command);

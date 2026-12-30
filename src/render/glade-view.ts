@@ -1,276 +1,255 @@
 import {
-  ACESFilmicToneMapping,
-  Color,
-  GPUTimer,
-  type Node,
-  RenderPipeline,
-  Scene,
-  SRGBColorSpace,
-  Vector3,
-  WebGPURenderer,
-} from 'three/webgpu';
-import { float, hash, pass, renderOutput, screenCoordinate, screenUV, smoothstep, time, vec2, vec4 } from 'three/tsl';
-import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
-import enemiesUrl from '../../assets/models/enemies.glb?url';
-import propsUrl from '../../assets/models/props.glb?url';
-import thornsUrl from '../../assets/models/thorns.glb?url';
-import towersUrl from '../../assets/models/towers.glb?url';
-import treesUrl from '../../assets/models/trees.glb?url';
-import {
   type Enemy,
   type GameEvent,
   gladeMap,
-  type GroundPoint,
+  GROWTH_SECONDS,
   type SimulationState,
   type Tower,
-  towers as towerData,
+  type TowerKind,
 } from '../sim';
-import type { Thread } from '../ui/hand';
-import { createFireflies, createFog, createMist, createNightLights, createWatchers } from './atmosphere';
-import { createCamera, frameMap } from './camera';
 import { createEffects } from './effects';
-import { createEnemies, enemyLooks } from './enemies';
-import { createForest } from './forest';
-import { createFieldTexture } from './ground';
-import { createHedges } from './hedges';
-import { createLampLight } from './lamp-light';
-import { loadModels } from './models';
-import { createNoiseTexture } from './noise';
-import { createPainting } from './painting';
-import { palette } from './palette';
-import { pickGround, pickTower } from './picking';
-import { createResolutionControl } from './resolution';
-import { createShots } from './shots';
-import { createSpikes } from './spikes';
-import { createTerrain } from './terrain';
-import { createTowers, type Ghost } from './towers';
-import { createWitchlight } from './witchlight';
-
-const MAX_PIXEL_RATIO = 1.5;
-/** Height of the flame's foot above the altar. */
-const FLAME_HEIGHT = 0.95;
-
-/** Every so many pictures, the time the graphics chip needs is measured. */
-const MEASURE_EVERY = 10;
-/** Pictures in which everything is drawn once, so that no shader has to be built during a fight. */
-const WARM_UP = 2;
+import { PULL } from './effects/building';
+import { createGround, paintShadow } from './ground';
+import { colorCode, glowing, lighter, type Mood, mixMoods, moods, onlyColor } from './palette';
+import type { Picture } from './picture';
+import { createTowerPlaces, ENEMY_FEET, type Spot, spotBetween, spotOf, type Thing, TILE, type TowerPlaces } from './places';
+import { createScenery } from './scenery';
+import type { SpriteName, Sprites } from './sprites';
 
 export interface GladeView {
-  /** Shows something that happened in the rules. */
+  readonly places: TowerPlaces;
   handle(event: GameEvent): void;
-  /** The spot on the ground under a point of the window. */
-  pick(clientX: number, clientY: number): GroundPoint | undefined;
-  /** The tower under a point of the window. */
-  pickTower(clientX: number, clientY: number, towers: readonly Tower[]): Tower | undefined;
-  /** Shows a tower that is about to be placed, or hides it again. */
-  previewTower(ghost: Ghost | undefined): void;
-  /** Shows a thread of light between a tower and the mouse, or hides it again. */
-  previewThread(thread: Thread | undefined): void;
-  /** Draws the game. `alpha` is how far the next step has come, from 0 to 1. */
-  render(state: SimulationState, alpha: number): void;
+  /** Moves all animations on. */
+  update(seconds: number, state: SimulationState, alpha: number): void;
+  /** Draws the whole scene. `paintSquares` can mark building squares, below everything that stands. */
+  draw(picture: Picture, state: SimulationState, alpha: number, paintSquares?: (picture: Picture) => void): void;
+  /** The light of the hour. */
+  readonly mood: Mood;
 }
 
-/** The first map: the enchanted glade at night. */
-export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeView> {
-  // Uses WebGPU where available and falls back to WebGL 2 on its own.
-  const renderer = new WebGPURenderer({ canvas, antialias: false });
-  renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  const [, models] = await Promise.all([
-    renderer.init(),
-    loadModels([treesUrl, propsUrl, enemiesUrl, towersUrl, thornsUrl]),
-  ]);
+/** Seconds that one picture of an attack is shown. */
+const ATTACK_PACE = 0.075;
+/** How fast the light of the day changes. */
+const MOOD_PACE = 0.7;
+const FLASH_SECONDS = 0.08;
 
+const flash = onlyColor(colorCode('bone', 2));
+
+/** The heroes watch over the Witchlight. */
+const HEROES: readonly (readonly [sprite: SpriteName, x: number, z: number, shadow: number])[] = [
+  ['fox-witch-down', 25.2, 17.1, 7],
+  ['bear-druid-down', 28.2, 17.3, 8],
+  ['otter-hunter-down', 29.4, 11.8, 7],
+];
+/** How far the light of a tower reaches on the ground, in pixels. */
+const HALOS: Readonly<Record<TowerKind, number>> = {
+  lantern: 27,
+  thorn: 0,
+  crescent: 22,
+  'midsummer-lamp': 40,
+  'thorn-thicket': 0,
+  'half-moon': 32,
+  'burning-bramble': 32,
+  eclipse: 34,
+  nightbloom: 28,
+};
+
+/** Someone is at home in the cottage. */
+const WINDOW: Spot = { x: 15 * TILE + 11, y: 8.4 * TILE - 15 };
+
+interface Attack {
+  readonly sprite: SpriteName;
+  time: number;
+}
+
+/** Jumps up a little too far and settles. */
+const bounce = (t: number): number => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
+
+export function createGladeView(sprites: Sprites): GladeView {
   const map = gladeMap;
-  const terrain = createTerrain(map);
-  const field = createFieldTexture(terrain);
-  const noise = createNoiseTexture();
-  const flame = new Vector3(map.witchlight.x, FLAME_HEIGHT, map.witchlight.z);
-  const witchlight = createWitchlight(flame, noise);
-  const lightPosition = flame.clone().add(witchlight.light.position);
+  const scenery = createScenery(map);
+  const ground = createGround(map, sprites, scenery);
+  const places = createTowerPlaces(map);
+  const effects = createEffects(sprites, places);
+  const light = spotOf(map.witchlight);
+  const altar: Spot = { x: light.x, y: light.y + 18 };
 
-  const lampLight = createLampLight(map);
-  const surface = { light: lightPosition, lamps: lampLight.glow };
-  const night = createNightLights();
-  const painting = createPainting(map, terrain, field, noise, lampLight, night, witchlight, lightPosition);
-  const forest = createForest(map, terrain, models, surface, {
-    ...night,
-    witchlight: witchlight.light,
-    source: lightPosition,
-    shadeAt: painting.shadeAt,
-    lampTint: lampLight.tint,
-  });
-  painting.include(forest.solids);
-  const towers = createTowers(terrain, models, surface);
-  const hedges = createHedges(terrain, models, surface);
-  const spikes = createSpikes(terrain, models, surface);
-  const enemies = createEnemies(map, terrain, models, surface);
-  const effects = createEffects(noise, lightPosition);
-  const shots = createShots(towers, enemies, effects);
+  let time = 0;
+  let mood: Mood = moods.day;
+  /** Seconds since each tower began to grow. Below 0, its parts are still pulled together. */
+  const ages = new Map<number, number>();
+  const attacks = new Map<number, Attack>();
+  /** Seconds that an enemy goes on flashing after a hit. */
+  const flashes = new Map<number, number>();
+  let cast = 0;
 
-  const scene = new Scene();
-  scene.background = new Color(palette.night);
-  scene.fogNode = createFog(map, noise);
-  scene.add(
-    night.object,
-    painting.ground,
-    forest.object,
-    towers.object,
-    hedges.object,
-    spikes.object,
-    enemies.object,
-    effects.object,
-    createMist(terrain, field, noise),
-    createFireflies(map),
-    createWatchers(map, terrain),
-    witchlight.object,
-  );
+  const standing: readonly Thing[] = [
+    ...scenery.props.map(({ sprite, x, y }) => ({
+      y,
+      draw: (picture: Picture) => picture.stamp(sprites[sprite], 0, x, y),
+    })),
+    { y: altar.y, draw: (picture) => picture.stamp(sprites.altar, 0, altar.x, altar.y) },
+  ];
 
-  const camera = createCamera();
-  const scenePass = pass(scene, camera);
-  const image = scenePass.getTextureNode('output');
-  const glow = bloom(image, 0.55, 0.65, 0.85);
-  const vignette = float(1).sub(smoothstep(0.35, 0.95, screenUV.sub(0.5).mul(vec2(1, 0.85)).length()).mul(0.6));
-  const toned = renderOutput(image.add(glow).mul(vignette), ACESFilmicToneMapping, SRGBColorSpace);
-  // Smooths the edges afterwards. Multisampling is much slower with this much grass.
-  const finished = fxaa(toned) as unknown as Node<'vec4'>;
-  // A little grain hides the steps that dark gradients get on screens.
-  const grain = hash(screenCoordinate.x.add(screenCoordinate.y.mul(4096)).add(time.mul(60).floor())).sub(0.5);
-  const pipeline = new RenderPipeline(renderer);
-  pipeline.outputColorTransform = false;
-  pipeline.outputNode = vec4(finished.rgb.add(grain.mul(1.6 / 255)), 1);
-
-  /** Whether the ground and the shadows have to be painted again, because the view or the shadows have changed. */
-  let repaint = true;
-  const resize = (): void => {
-    const { clientWidth, clientHeight } = canvas;
-    if (clientWidth === 0 || clientHeight === 0) return;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
-    renderer.setSize(clientWidth, clientHeight, false);
-    frameMap(camera, map, clientWidth / clientHeight);
-    forest.watch(camera);
-    repaint = true;
+  const attack = ({ id, kind }: Tower, turn = 0): void => {
+    const sprite: SpriteName = kind === 'eclipse' && turn === 1 ? 'eclipse-attack-night' : `${kind}-attack`;
+    attacks.set(id, { sprite, time: 0 });
   };
-  new ResizeObserver(resize).observe(canvas);
-  resize();
 
-  const adjustResolution = createResolutionControl((scale) => scenePass.setResolutionScale(scale));
-  const spot = new Vector3();
-  const timer = new GPUTimer(renderer);
-  /** Seconds the graphics chip worked on a recent picture. Stays unknown where it cannot be measured. */
-  let work: number | undefined;
-  let previous = performance.now();
-  let pictures = 0;
-  /** What the flame shows. It follows the rules a little later. */
-  let burning = 1;
-  let thread: Thread | undefined;
+  function moodOf({ phase, wave, waveCount, light: left }: SimulationState): Mood {
+    if (phase === 'lost' || left <= 0) return moods.dark;
+    if (phase === 'won') return moods.dawn;
+    // Evening falls wave by wave, and it gets darker while enemies are around.
+    const hour = (wave - 1 + (phase === 'wave' ? 0.6 : 0)) / waveCount;
+    return mixMoods(moods.day, moods.dusk, Math.min(1, hour * 1.1));
+  }
 
-  /** A point of the window as the camera sees it, from -1 to 1. */
-  const toView = (clientX: number, clientY: number): readonly [number, number] => {
-    const { left, top, width, height } = canvas.getBoundingClientRect();
-    return [((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2];
-  };
-  const drawThread = (): void => {
-    if (!thread?.to) return effects.drawThread(undefined);
-    const { from, to, second, holds } = thread;
-    const end = second ? towers.heart(second, new Vector3()) : new Vector3(to.x, terrain.height(to.x, to.z) + 0.5, to.z);
-    const mood = holds ? 'holds' : second ? 'refused' : 'open';
-    effects.drawThread({ from: towers.heart(from, new Vector3()), to: end, mood });
-  };
-  const drawFlames = (walking: readonly Enemy[], alpha: number): void => {
-    const onEnemies = walking
-      .filter((enemy) => enemy.burning > 0)
-      .map((enemy) => {
-        const { x, y, z } = enemies.chest(enemy, alpha, spot);
-        const { height } = enemyLooks[enemy.kind];
-        return { id: enemy.id, x, y: y - height * 0.3, z: z + height * 0.4, size: height * 0.5, strength: Math.min(1, enemy.burning) };
-      });
-    effects.drawFlames([...onEnemies, ...hedges.flames]);
-  };
+  function drawTower(picture: Picture, tower: Tower): void {
+    const { x, y } = places.footOf(tower);
+    const grown = Math.min(1, (ages.get(tower.id) ?? GROWTH_SECONDS) / GROWTH_SECONDS);
+    if (grown < 0) return;
+    const tall = bounce(grown);
+    const running = attacks.get(tower.id);
+    const sprite = running?.sprite ?? tower.kind;
+    const frame = running ? running.time / ATTACK_PACE : time * 5 + tower.id * 1.7;
+    picture.stamp(sprites[sprite], frame, x, y, grown < 1 ? { stretch: [2 - Math.min(1.6, tall), tall] } : {});
+  }
+
+  function drawEnemy(picture: Picture, enemy: Enemy, { x, y }: Spot): void {
+    const { kind, dirX, dirZ, sleeping, distance, health, fullHealth } = enemy;
+    const side = Math.abs(dirX) > Math.abs(dirZ);
+    const sprite = sprites[`${kind}-${side ? 'side' : dirZ > 0 ? 'down' : 'up'}`];
+    const frame = sleeping > 0 ? 0 : distance * 3.2;
+    const breath = 1 + 0.05 * Math.sin(time * 4);
+    picture.stamp(sprite, frame, x, y, {
+      mirrored: side && dirX < 0,
+      ...((flashes.get(enemy.id) ?? 0) > 0 && { recolor: flash }),
+      ...(sleeping > 0 && { stretch: [2 - breath, breath * 0.9] as const }),
+    });
+    if (health >= fullHealth) return;
+    const [left, top, width] = [Math.round(x) - 8, Math.round(y) - sprite.height + 1, 16];
+    picture.box(left - 1, top - 1, width + 2, 4, colorCode('line', 0));
+    picture.box(left, top, width, 2, colorCode('plum', 0));
+    const filled = Math.max(1, Math.round((width * health) / fullHealth));
+    picture.box(left, top, filled, 1, colorCode('blood', 3));
+    picture.box(left, top + 1, filled, 1, colorCode('blood', 2));
+  }
 
   return {
+    places,
+    get mood() {
+      return mood;
+    },
+
     handle(event) {
+      effects.handle(event);
       switch (event.type) {
-        case 'tower-placed': {
-          const { kind, x, z } = event.tower;
-          forest.clear(x, z, towerData[kind].radius + 0.35);
-          effects.raise(spot.set(x, terrain.height(x, z), z));
+        case 'tower-placed':
+          ages.set(event.tower.id, 0);
           return;
-        }
+        case 'towers-merged':
+          ages.set(event.tower.id, -PULL);
+          cast = 0.9;
+          return;
         case 'tower-fired':
-          towers.recoil(event.tower.id);
-          effects.fire(towers.heart(event.tower, spot));
+          return attack(event.tower, event.shot.turn);
+        case 'shot-landed':
+          for (const { id } of event.enemies) flashes.set(id, FLASH_SECONDS);
           return;
         case 'tower-struck':
-          towers.recoil(event.tower.id);
-          for (const enemy of event.enemies) {
-            spikes.shoot(enemy);
-            enemies.flash(enemy.id, 'thorns');
-            effects.strike(spot.set(enemy.x, terrain.height(enemy.x, enemy.z), enemy.z));
-          }
-          return;
-        case 'towers-bound': {
-          const [a, b] = event.binding.towers;
-          for (const { x, z } of hedges.cover(event.binding)) forest.clear(x, z, 0.7);
-          effects.bind(towers.heart(a, spot), towers.heart(b, new Vector3()));
-          return;
-        }
-        case 'enemy-hit':
-          shots.land(event.shot.id);
-          enemies.flash(event.enemy.id, 'light');
-          effects.hit(enemies.chest(event.enemy, 1, spot));
-          return;
+          for (const { id } of event.enemies) flashes.set(id, FLASH_SECONDS);
+          return attack(event.tower);
+        case 'tower-bloomed':
+          return attack(event.tower);
         case 'enemy-fell':
-          effects.fall(enemies.chest(event.enemy, 1, spot), enemyLooks[event.enemy.kind].height);
-          return;
         case 'light-hurt':
-          effects.hurt(enemies.chest(event.enemy, 1, spot));
+          flashes.delete(event.enemy.id);
           return;
         case 'restarted':
-          forest.restore();
+          for (const memory of [ages, attacks, flashes]) memory.clear();
+          mood = moods.day;
           return;
+        default:
       }
     },
-    pick(clientX, clientY) {
-      return pickGround(camera, terrain, ...toView(clientX, clientY));
-    },
-    pickTower(clientX, clientY, standing) {
-      return pickTower(camera, terrain, standing, ...toView(clientX, clientY));
-    },
-    previewTower: towers.preview,
-    previewThread(next) {
-      thread = next;
-      towers.reach(next?.from, next?.partners ?? []);
-    },
-    render(state, alpha) {
-      const now = performance.now();
-      const elapsed = (now - previous) / 1000;
-      previous = now;
-      adjustResolution(elapsed, work);
-      if (pictures <= WARM_UP) {
-        towers.preview(pictures < WARM_UP ? { ...map.witchlight, kind: 'lantern', allowed: true } : undefined);
+
+    update(seconds, state, alpha) {
+      time += seconds;
+      cast = Math.max(0, cast - seconds);
+      mood = mixMoods(mood, moodOf(state), 1 - Math.exp(-seconds * MOOD_PACE));
+      for (const [id, age] of ages) ages.set(id, age + seconds);
+      for (const [id, left] of flashes) {
+        if (left > seconds) flashes.set(id, left - seconds);
+        else flashes.delete(id);
       }
-      pictures += 1;
+      for (const [id, running] of attacks) {
+        running.time += seconds;
+        if (running.time >= sprites[running.sprite].frames.length * ATTACK_PACE) attacks.delete(id);
+      }
+      effects.update(seconds, state, alpha);
+    },
 
-      burning += (state.light / state.fullLight - burning) * Math.min(1, elapsed * 3);
-      witchlight.setStrength(burning < 0.005 ? 0 : burning);
-      const changes = [towers.update(state.towers, now / 1000), hedges.update(state.bindings, now / 1000)];
-      if (changes.some(({ lampsChanged }) => lampsChanged)) lampLight.update([...towers.lamps, ...hedges.lamps]);
-      if (changes.some(({ standingChanged }) => standingChanged)) repaint = witchlight.light.shadow.needsUpdate = true;
-      spikes.update(now / 1000);
-      enemies.update(state.enemies, alpha, now / 1000);
-      drawFlames(state.enemies, alpha);
-      drawThread();
-      shots.update(state, alpha);
+    draw(screen, state, alpha, paintSquares) {
+      const [shakeX, shakeY] = effects.shake;
+      const picture = screen.from(screen.left + Math.round(shakeX), screen.top + Math.round(shakeY));
+      const enemies = state.enemies.map((enemy) => {
+        const { x, y } = spotBetween(enemy, alpha);
+        return { enemy, x, y: y + ENEMY_FEET };
+      });
+      const isLit = state.light > 0;
+      const lamps = isLit ? state.towers.filter(({ kind }) => HALOS[kind] > 0) : [];
+      const flicker = Math.round(Math.sin(time * 3) * 1.5);
+      const halo = 40 + 22 * (state.light / state.fullLight) + flicker;
 
-      if (repaint) painting.paint(renderer, scene, camera);
-      repaint = false;
-      const measured = pictures % MEASURE_EVERY === 0;
-      if (measured) timer.begin();
-      pipeline.render();
-      if (measured) void timer.end().then((time) => (work = time ? time.delta / 1000 : undefined));
+      picture.copy(ground);
+      paintSquares?.(picture);
+      for (const { x, y } of enemies) paintShadow(picture, x, y, 8);
+      for (const [, x, z, shadow] of HEROES) paintShadow(picture, x * TILE, z * TILE, shadow);
+      for (const tower of state.towers) {
+        const { x, y } = places.footOf(tower);
+        paintShadow(picture, x, y, tower.squares.length > 1 ? 14 : 8);
+      }
+      paintShadow(picture, altar.x, altar.y, 30);
+      for (const tower of lamps) {
+        const { x, y } = places.footOf(tower);
+        const radius = HALOS[tower.kind];
+        picture.glow(x, y - 2, radius, radius * 0.72, lighter);
+      }
+      if (isLit) picture.glow(altar.x, altar.y - 4, halo, halo * 0.72, lighter);
+      effects.drawBelow(picture);
+
+      const things: Thing[] = [
+        ...standing,
+        ...effects.things(),
+        ...state.towers.map((tower) => ({ y: places.footOf(tower).y, draw: () => drawTower(picture, tower) })),
+        ...enemies.map(({ enemy, ...spot }) => ({ y: spot.y, draw: () => drawEnemy(picture, enemy, spot) })),
+        ...HEROES.map(([sprite, x, z], index) => ({
+          y: z * TILE,
+          draw: () => {
+            const casts = sprite === 'fox-witch-down' && cast > 0;
+            const frame = casts ? Math.max(0, 1 - Math.floor(cast * 5)) : time * 4 + index;
+            picture.stamp(sprites[casts ? 'fox-witch-cast' : sprite], frame, x * TILE, z * TILE);
+          },
+        })),
+      ];
+      if (isLit) {
+        const size = 0.65 + 0.35 * (state.light / state.fullLight);
+        const draw = (): void => picture.stamp(sprites.witchlight, time * 6, altar.x, altar.y - 17, { stretch: [size, size] });
+        things.push({ y: altar.y + 0.5, draw });
+      }
+      for (const thing of things.sort((a, b) => a.y - b.y)) thing.draw(picture);
+
+      // Close to a light, everything keeps the colours of the day.
+      for (const tower of lamps) {
+        const { x, y } = places.footOf(tower);
+        const radius = HALOS[tower.kind];
+        picture.glow(x, y - 8, radius * 1.15, radius, glowing);
+      }
+      if (isLit) {
+        picture.glow(altar.x, altar.y - 16, halo * 1.2, halo, glowing);
+        picture.glow(WINDOW.x, WINDOW.y, 9, 8, glowing);
+      }
+      effects.drawAbove(picture);
     },
   };
 }
