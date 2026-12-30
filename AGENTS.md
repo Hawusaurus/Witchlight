@@ -1,7 +1,7 @@
 # Witchlight
 
-A spooky, polished tower defense game with RPG elements. Dark forces attack an
-enchanted glade, the last holding fort in the forest, and humanoid animals
+A cute, polished pixel art tower defense game with RPG elements. Dark forces attack
+an enchanted glade, the last holding fort in the forest, and humanoid animals
 defend it.
 
 This file is the single source of project rules for every coding agent.
@@ -9,10 +9,11 @@ This file is the single source of project rules for every coding agent.
 
 ## Status
 
-The first map can be played alone: eight waves of two kinds of enemies walk the
-path, and the player places Lantern and Thorn towers with the mouse and binds them
-into burning brambles. There are no characters, classes, other towers or bindings,
-sound or co-op yet. `src/net/` does not exist until something needs it.
+The first map can be played alone: eight waves of two kinds of enemies walk through
+a square maze. The player places Sun, Nature and Moon towers on visible building
+squares and merges neighbours into six more towers. Three heroes stand in the glade,
+but they do nothing yet. There are no upgrades, classes, other elements, sound or
+co-op yet. `src/net/` does not exist until something needs it.
 
 ## Fixed requirements
 
@@ -22,9 +23,14 @@ sound or co-op yet. `src/net/` does not exist until something needs it.
 - RPG elements: the player picks a class and a race.
 - Races are humanoid animals, never humans. Races and classes are listed in
   `docs/design.md`.
-- Co-op: two players play together, upgrade towers together, and bind towers
+- Co-op: two players play together, upgrade towers together, and merge towers
   together into stronger ones. The game is also playable alone.
-- Graphics may be a bit cartoony, but spooky and polished. Nothing cheap.
+- Towers stand on building squares that players can see. Neighbours merge, up to four,
+  also of the same element. Every merge has a name and a tower of its own.
+- Mazes have square corners and folded lanes. No soft, round loops.
+- Six elements: Sun, Nature, Moon, Blood, Spirit and Void.
+- Graphics are cute, cozy 2D pixel art, drawn for this game and copied from nowhere.
+  Polished, nothing cheap. Attacks look spectacular.
 
 ## Still open
 
@@ -35,15 +41,15 @@ Do not build on these as if they were decided. Ask first.
 - How co-op connects two installed games: a small online server or one player
   hosting.
 - Everything `docs/design.md` marks as suggested or proposed.
-- All towers and bindings besides the Thorn, the Lantern and their brambles.
+- How upgrades, levels and classes work. `docs/tower-proposal.md` has a proposal.
 
 ## Tech
 
-- TypeScript in strict mode, with Three.js for rendering.
+- TypeScript in strict mode. The game draws every pixel itself, without a graphics
+  library.
 - Electron for the desktop app. It ships its own Chromium, so the graphics
   behave the same on every machine.
-- Three.js runs through `WebGPURenderer`, imported from `three/webgpu`. It falls
-  back to WebGL 2 by itself.
+- Python with numpy and Pillow draws the sprites. Only people who change them need it.
 - electron-vite for development and builds, electron-builder for the installer.
 - Vitest for tests.
 - npm as the package manager. Commit `package-lock.json`.
@@ -57,35 +63,36 @@ Do not build on these as if they were decided. Ask first.
 | `npm run check` | Type-check and run all tests |
 | `npm run build` | Build the app without packaging it |
 | `npm run dist` | Create the Windows installer in `release/` |
-| `npm run models` | Rebuild the models with Blender. `-- trees` builds only one file |
+| `npm run sprites` | Draw all sprites again. With `-- sheet` it also saves a large picture of them to `tools/pixel/sheet.png` |
 
 ## Structure
 
 | Path | Contents |
 |---|---|
 | `index.html`, `src/main.ts` | Entry point that connects simulation and rendering |
-| `src/sim/` | Game rules: waves, towers, bindings, damage, levelling |
-| `src/sim/data/` | Numbers for enemies, towers, bindings and waves |
-| `src/render/` | Three.js scenes, materials, effects, animation |
+| `src/sim/` | Game rules: waves, towers, merging, damage, levelling |
+| `src/sim/data/` | Numbers for enemies, towers and waves |
+| `src/sim/maps/` | Paths and plots |
+| `src/render/` | Everything in the glade: ground, scenery, towers, enemies, effects |
 | `src/ui/` | Menus and in-game interface |
 | `src/net/` | Co-op connection and syncing |
 | `src/desktop/` | Electron main process and preload |
-| `assets/models/` | Models as `.glb`, built by `tools/blender/`. Never edit them by hand |
-| `tools/blender/` | One Python script per model file, and the shared `common.py` and `shapes.py` |
-| `build/` | App icon. `icon.svg` is the source, and its `#small` view is used below 64 px |
+| `assets/sprites/` | One sheet with all sprites and its list, built by `tools/pixel/`. Never edit them by hand |
+| `tools/pixel/` | Python scripts that draw the sprites. `STYLE.md` has the rules for them |
+| `build/` | App icon, made by `tools/pixel/icon.py` out of the sprites |
 | `docs/` | Game design |
 
 Rules that keep co-op possible without a rewrite:
 
-- `src/sim/` never imports Three.js, Electron, the DOM or anything from the
-  other folders. It has to run in a plain Node test. `tsconfig.sim.json` and
+- `src/sim/` never imports Electron, the DOM or anything from the other folders. It
+  has to run in a plain Node test. `tsconfig.sim.json` and
   `src/sim/boundaries.test.ts` enforce this.
 - The simulation runs in fixed time steps and takes its randomness from a seeded
   generator. No `Math.random()` or `Date.now()` in `src/sim/`.
 - Players change the game only by sending commands to the simulation, in solo
   play too. Rendering and UI read its state and never write to it.
-- Races, classes, towers, bindings and enemies are data, not special cases
-  spread through the code.
+- Races, classes, towers, merges and enemies are data, not special cases spread
+  through the code.
 
 ## Desktop security
 
@@ -108,53 +115,37 @@ it does not know. Until the game is signed:
 
 ## Graphics
 
-- One shared visual style: near-black forest, fog, strong glowing light, clear
-  silhouettes. Do not mix asset packs that look different.
+- The picture has 640x360 large pixels for the map of 40x22.5 tiles, and more around
+  it when the window has another shape (`src/render/screen.ts`). Everything keeps to
+  this one pixel size, the interface too. Nothing is turned, blurred or half
+  transparent. Soft edges are patterns of dots.
+- A pixel is not a colour but a code for a ramp and a step in it
+  (`src/render/palette.ts`). Light and shadow move pixels along their ramp, and the
+  time of day changes the whole picture at once. Colours exist only in
+  `tools/pixel/style.py`.
+- What shines on its own is drawn with `glowCode` or `glowing`, or it goes dark at
+  night. That goes for the whole interface.
+- Things in the scene are sorted by the row they stand on. Anything new that stands
+  has to go through that list in `src/render/glade-view.ts`.
+- Trees and flowers are placed by `src/render/scenery.ts`. Its tests make sure that
+  nothing hides the path or a building square.
 - Judge visual changes in the running game, not from the code alone.
-- Dispose of Three.js geometries, materials and textures that are no longer
-  used. Use instancing for anything that appears in large numbers.
 - Every outside asset needs a license that allows shipping it in the game and
   storing it in this repository. Record its source and license in
   `assets/CREDITS.md` in the same commit.
 
-## Models
+## Sprites
 
-- Models are Blender scripts, tested with Blender 5.3. Commit the script and the
-  `.glb` it builds together. `npm run models` finds Blender by itself.
-- `tools/blender/common.py` sets the rules all models share: one unit is one game
-  unit, the origin sits on the ground, colours are vertex colours from its
-  palette, and there are only the materials "Matte" and "Glow".
-- `tools/blender/shapes.py` has the shared ways to carve, bend and colour shapes.
-- The game replaces both materials with its own from `src/render/materials.ts`,
-  so that everything reacts to the Witchlight in the same way.
-- Judge a model by its preview from the game's camera angle, 50 degrees.
-- Anything drawn many times goes through `src/render/scatter.ts`. Its tests make
-  sure that no tree hides the path.
+- Sprites are Python scripts. Commit the script together with the sheet it builds.
+- `tools/pixel/build.py` stops when a sprite uses a colour of its own.
+- Every tower has four pictures at rest and four for its attack, all of one size.
 
 ## Speed
 
 - The game has to run at 60 frames per second in 1920x1080 on a laptop with
-  integrated graphics. Measure with the game window in front and nothing else
-  using the graphics chip. Behind another window it can run several times slower.
-- Multisampling stays off, because the grass makes it very expensive. The edges
-  are smoothed afterwards with FXAA.
-- `src/render/resolution.ts` lowers the resolution of the scene when the graphics
-  chip cannot keep up. It goes by the chip's own working time, because frames can
-  also be late for other reasons. Check a slow scene with it switched off.
-- Shadows are drawn only when a tower has finished growing or is gone. Everything
-  that walks gets a soft dark spot instead (`src/render/enemies.ts`). Never turn on
-  `autoUpdate` for the whole forest.
-- The ground, and the shadows on trees and stones, are painted once in
-  `src/render/painting.ts`, just as the camera sees them. This works only because the
-  camera never moves. Whatever changes the view or the standing shadows has to ask for
-  a new painting (`repaint` in `src/render/glade-view.ts`).
-- Three.js updates its lights only once per picture. Changing a light between two
-  renderings of the same picture does nothing, so the painting works out its light
-  with `nightLight` from `src/render/materials.ts`.
-- Grass and ferns work out their light at their corners, not for every pixel.
-- Towers have no real lights. `src/render/lamp-light.ts` draws their light into one
-  small texture, so that twenty lamps cost as much as one.
-- Things that move in large numbers go through `src/render/crowd.ts`.
+  integrated graphics. The processor draws the picture, so what counts is the time
+  for one picture: less than 8 ms in the last wave.
+- The ground is painted once. Only what moves is drawn again.
 
 ## Commits
 

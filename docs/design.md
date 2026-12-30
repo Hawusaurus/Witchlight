@@ -3,9 +3,9 @@
 What is in the game. Project rules live in `AGENTS.md`.
 
 A character is one race plus one class. The race gives a lasting bonus. The class
-gives spells and changes the towers its player helps to bind.
+gives spells and changes the towers its player helps to merge.
 
-All bonuses, spells and binding effects below are proposals and can still change.
+All bonuses, spells and effects on a merge below are proposals and can still change.
 Spells also depend on how the character appears in a match, which is still open.
 
 ## First version
@@ -13,52 +13,42 @@ Spells also depend on how the character appears in a match, which is still open.
 Decided: fox, bear and otter as races, and Witch, Hunter and Druid as classes. All
 other races and classes come later.
 
-Also decided: the Thorn and the Lantern, and their binding.
-
-Proposed for the rest of it:
-
-- One map: the glade at night, with one enemy path.
-- Playable alone and with a partner.
-- Three towers, which give three bindings:
-
-| Tower | What it does |
-|---|---|
-| Thorn | Slows and scratches enemies that come close |
-| Lantern | Burns enemies with light and reveals hidden ones |
-| Bell | Stuns enemies around it with each toll |
-
-| Binding | Result |
-|---|---|
-| Thorn + Lantern | A wall of burning brambles between the two towers |
-| Lantern + Bell | Each toll sends out a pulse of light that burns back the dark |
-| Thorn + Bell | Each toll makes thorns burst out of the path |
+Also decided: a square maze, building squares that can be seen, and the elements Sun,
+Nature and Moon with all merges of two. Elements, upgrades and names of larger merges
+are in `tower-proposal.md`.
 
 ### Built so far
 
-- **Lantern:** throws burning light at the enemy that is closest to the Witchlight.
-  It does not reveal anything yet, because no enemy hides.
-- **Thorn:** drives thorns through the ground under every enemy in range, and slows
-  them all. It is weak alone and strong next to a Lantern.
-- **Burning brambles:** the binding of the two. The player pulls a thread of light
-  from one tower to the other, across the path, and a burning hedge grows between
-  them. Enemies push through it slowly and go on burning behind it. A tower can be
-  bound once.
+- **Map:** the glade, with a folded path of about 140 squares and 16 corners. It has
+  16 plots of four building squares.
+- **Towers:** three to place, and six that grow out of two neighbours in a plot.
+  Players see a plus between towers that can merge.
 - **Witchlight:** it has 20 light. Every enemy that reaches it puts out 1. At 0 the
   night is lost.
-- **Motes of light:** the currency. Fallen enemies and survived waves give motes,
-  and towers and bindings cost them.
+- **Motes of light:** the currency. Fallen enemies and survived waves give motes, and
+  placing and merging towers costs them.
 - **Night:** eight waves. Players start each one themselves and can build at any time.
-- **Placement:** towers stand beside the path or in the glade, not deep in the
-  forest. Holding Shift places several in a row.
+  It gets darker from wave to wave, and the lamps begin to matter.
+
+| Tower | Elements | What it does |
+|---|---|---|
+| Lantern | Sun | Its comets set enemies on fire |
+| Thorn | Nature | Slows and scratches everything nearby |
+| Crescent | Moon | Gets stronger with every wave |
+| Midsummer Lamp | Sun + Sun | Its big comets burn everything around them |
+| Thorn Thicket | Nature + Nature | Hardly anything gets through its vines |
+| Half Moon | Moon + Moon | Sees the furthest and grows the strongest |
+| Burning Bramble | Sun + Nature | Everything it scratches keeps burning |
+| Eclipse | Sun + Moon | A beam that switches between day and night |
+| Nightbloom | Nature + Moon | Its pollen sends enemies to sleep |
 
 | Enemy | What it is |
 |---|---|
-| Hollow | A fallen stag in a cloak of shadow. Slow and tough |
-| Hound | A fallen wolf, little more than a skull and claws. Fast and frail |
+| Hollow | A small lost deer under a big skull mask. Slow and tough |
+| Hound | A ghost puppy with a bone mask. Fast and frail |
 
-The numbers are in `src/sim/data/`. Tests play whole nights with them. Lanterns
-alone win only on the best spots, and not without a loss. On so-so spots they lose,
-unless one of them is bound.
+The numbers are in `src/sim/data/`. Tests play whole nights with them: single towers
+alone always lose in the second half of the night, and every kind of merge can win it.
 
 ## Races
 
@@ -71,7 +61,7 @@ Suggested: owl, hedgehog, toad, raven.
 | Fox | Places a decoy that stalls enemies | Shared |
 | Elk | The Witchlight reaches further, giving more building space | Shared |
 | Bear | The glade survives more hits | Shared |
-| Otter | Bound towers can stand further apart | Shared |
+| Otter | Merging costs less, because otters hold hands | Shared |
 | Mouse | Finds extra building materials after every wave | Shared |
 | Hedgehog | Enemies that reach the glade get hurt | Shared |
 | Toad | Poison and curses last longer | Shared |
@@ -82,8 +72,8 @@ Suggested: owl, hedgehog, toad, raven.
 
 Body types:
 
-- **Shared:** one skeleton with swappable heads, ears, tails and proportions.
-- **Bird:** a variant of the shared skeleton with wings and a beak.
+- **Shared:** one way of standing and moving, with other heads, ears, tails and sizes.
+- **Bird:** a variant of it with wings and a beak.
 - **Own:** the caterpillar needs its own body, a cocoon and a moth form.
 
 Sizes are exaggerated, not realistic. Small animals stand on something, such as a
@@ -94,7 +84,7 @@ stump or a mushroom, so a mouse stays readable next to a bear.
 Requested: witch, sorcerer, hunter, druid, fighter (called Warden here).
 Suggested: bard, alchemist, necromancer, beekeeper.
 
-| Class | Role | Example spell | Effect on a binding |
+| Class | Role | Example spell | Effect on a merge |
 |---|---|---|---|
 | Witch | Weakens enemies | Hexes an area so enemies there take more damage | Adds a curse |
 | Sorcerer | Raw power | Overcharges one tower for a few seconds | Its hits jump to nearby enemies |
