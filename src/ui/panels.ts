@@ -1,4 +1,4 @@
-import { type Element, HIGHEST_LEVEL, type Part, type TowerKind, towers, upgradeCostOf } from '../sim';
+import { type Element, HIGHEST_LEVEL, type Part, type TowerKind, towers } from '../sim';
 import { glowCode, glowing } from '../render/palette';
 import type { Picture } from '../render/picture';
 import type { SpriteName, Sprites } from '../render/sprites';
@@ -43,6 +43,8 @@ export interface UpgradeOptions {
   /** The part that the key takes next. */
   readonly next: number | undefined;
   readonly motes: number;
+  /** What the next level of a part costs, or undefined if there is none. */
+  costOf(part: Part): number | undefined;
 }
 
 export interface Panels {
@@ -177,13 +179,13 @@ export function createPanels(sprites: Sprites, lettering: Lettering): Panels {
       return { ...place, rows };
     },
 
-    upgrades(picture, layout, { kind, parts }, tipX, { hovered, next, motes }) {
+    upgrades(picture, layout, { kind, parts }, tipX, { hovered, next, motes, costOf }) {
       drawBubble(picture, layout, tipX);
       lettering.write(picture, towerTexts[kind].name, layout.box.x + 9, layout.box.y + 6, ink.dark);
       parts.forEach((part, index) => {
         const box = layout.rows[index];
         if (!box) return;
-        const cost = upgradeCostOf(part);
+        const cost = costOf(part);
         const isOpen = cost !== undefined && motes >= cost;
         // A finished part is not a button any more.
         if (cost !== undefined) frame(picture, !isOpen ? 'card-disabled' : hovered === index ? 'card-selected' : 'card', box);

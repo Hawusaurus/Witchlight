@@ -4,6 +4,7 @@ import { loadSprites } from './render/sprites';
 import { createFixedStepper, createSimulation, type GameEvent, gladeMap, STEP_SECONDS } from './sim';
 import { createCursor } from './ui/cursor';
 import { createHud } from './ui/hud';
+import { createProgress } from './ui/progress';
 
 /** After a pause, for example behind another window, the game goes on from where it was. */
 const LONGEST_FRAME = 0.1;
@@ -22,7 +23,7 @@ async function start(): Promise<void> {
       for (const listener of listeners) listener(event);
     },
   });
-  const hud = createHud(simulation, sprites, view.places);
+  const hud = createHud(simulation, sprites, view.places, createProgress(window.localStorage));
   listeners.push(hud.handle);
   const stepper = createFixedStepper(STEP_SECONDS, () => simulation.step());
 

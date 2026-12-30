@@ -1,4 +1,16 @@
-import { type Element, type HeroClass, type PlacementProblem, type Race, races, type SpellProblem, type TowerKind } from '../sim';
+import {
+  type Element,
+  type HeroChoice,
+  type HeroClass,
+  type PlacementProblem,
+  type Race,
+  raceOf,
+  races,
+  type Skill,
+  skillGains,
+  type SpellProblem,
+  type TowerKind,
+} from '../sim';
 
 export const towerTexts: Readonly<Record<TowerKind, { readonly name: string; readonly about: string }>> = {
   lantern: { name: 'Lantern', about: 'Its little comets set enemies on fire.' },
@@ -46,10 +58,12 @@ export const partTexts: Readonly<Record<Element, { readonly name: string; readon
   moon: { name: 'Moon', better: 'Grows faster' },
 };
 
-export const raceTexts: Readonly<Record<Race, { readonly name: string; readonly bonus: string; readonly about: string }>> = {
-  fox: { name: 'Fox', bonus: 'Toy fox', about: 'Leaves a toy where the spell lands. Enemies stop to play with it.' },
-  bear: { name: 'Bear', bonus: 'Guardian', about: `The Witchlight starts with ${races.bear.light} more light.` },
-  otter: { name: 'Otter', bonus: 'Holding hands', about: `Merging towers costs ${Math.round((1 - races.otter.mergeShare) * 100)}% less.` },
+const percent = (share: number): string => `${Math.round(share * 100)}%`;
+
+export const raceTexts: Readonly<Record<Race, { readonly name: string; readonly bonus: string; about(hero: HeroChoice): string }>> = {
+  fox: { name: 'Fox', bonus: 'Toy fox', about: () => 'Leaves a toy where the spell lands. Enemies stop to play with it.' },
+  bear: { name: 'Bear', bonus: 'Guardian', about: (hero) => `The Witchlight starts with ${raceOf(hero).light} more light.` },
+  otter: { name: 'Otter', bonus: 'Holding hands', about: (hero) => `Merging towers costs ${percent(1 - (raceOf(hero).mergeShare ?? 1))} less.` },
 };
 
 export const classTexts: Readonly<Record<HeroClass, { readonly name: string; readonly spell: string; readonly about: string }>> = {
@@ -57,6 +71,41 @@ export const classTexts: Readonly<Record<HeroClass, { readonly name: string; rea
   hunter: { name: 'Hunter', spell: 'Mark', about: 'All towers aim at one enemy and hurt it more. When it falls, the mark jumps on.' },
   druid: { name: 'Druid', spell: 'Roots', about: 'Roots grow out of the path and hold everything in their circle.' },
 };
+
+export const nameHero = ({ race, heroClass }: HeroChoice): string => `${raceTexts[race].name} ${classTexts[heroClass].name}`;
+
+interface SkillText {
+  readonly name: string;
+  readonly about: string;
+}
+const animalSkills: Readonly<Record<Race, SkillText>> = {
+  fox: { name: 'Better toy', about: 'The toy stays longer, and enemies play with it for longer.' },
+  bear: { name: 'Big heart', about: `The Witchlight starts with ${races.bear.gain.light} more light.` },
+  otter: { name: 'Firm grip', about: `Merging towers costs another ${percent(-races.otter.gain.mergeShare)} less.` },
+};
+const spellSkills: Readonly<Record<HeroClass, SkillText>> = {
+  witch: { name: 'Darker hex', about: 'Enemies in the circle take even more damage.' },
+  hunter: { name: 'Sharp eyes', about: 'The marked enemy takes even more damage.' },
+  druid: { name: 'Deep roots', about: 'The roots hold on for longer.' },
+};
+const skillTexts: Readonly<Record<Exclude<Skill, 'spell' | 'animal'>, SkillText>> = {
+  haste: { name: 'Quick paws', about: `The spell is ready again ${percent(skillGains.haste)} sooner.` },
+  pockets: { name: 'Full pockets', about: `Every night starts with ${skillGains.pockets} more motes.` },
+  tools: { name: 'Good tools', about: `Upgrades cost ${percent(skillGains.tools)} less.` },
+};
+/** What a skill is called and does for this hero. */
+export function aboutSkill(skill: Skill, { race, heroClass }: HeroChoice): SkillText {
+  if (skill === 'spell') return spellSkills[heroClass];
+  return skill === 'animal' ? animalSkills[race] : skillTexts[skill];
+}
+
+export const nightTexts: readonly { readonly name: string; readonly about: string }[] = [
+  { name: 'The first night', about: 'The dark comes to look.' },
+  { name: 'Hound night', about: 'They are fast, and they come in packs.' },
+  { name: 'The long march', about: 'Slow and tough, row after row.' },
+  { name: 'The wild hunt', about: 'Everybody comes at once.' },
+  { name: 'The longest night', about: 'Ten waves until dawn.' },
+];
 
 export const spellProblemTexts: Readonly<Record<SpellProblem, string>> = {
   gone: 'Nobody can cast this',
@@ -81,6 +130,10 @@ export const texts = {
   firstWave: 'First wave',
   nextWave: 'Next wave',
   playAgain: 'Play again',
+  tryAgain: 'Try again',
+  levelUp: 'Level up',
+  learn: 'Learn this',
+  farNight: 'Win the night before it first.',
   fullScreen: 'F11 for full screen',
   pickHint: 'Pick a tower, then click a stone square.',
   mergeHint: 'Two neighbours can merge: click the plus.',
@@ -88,5 +141,6 @@ export const texts = {
   upgradeHint: 'Click a tower to upgrade its parts.',
   highest: 'Highest level',
   won: { title: 'The night is over', about: 'Dawn finds the glade, and the Witchlight still burns.' },
+  finished: { title: 'The glade is safe', about: 'This hero has won every night. The dark goes looking for another forest.' },
   lost: { title: 'The Witchlight went out', about: 'The glade lies cold, and the dark has come to stay.' },
 } as const;

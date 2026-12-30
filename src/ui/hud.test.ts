@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createPicture } from '../render/picture';
 import { createTowerPlaces, TILE } from '../render/places';
 import { readSprites } from '../render/test-sprites';
-import { createSimulation, findMerge, gladeMap, listSquares, type Simulation, towers } from '../sim';
+import { createSimulation, findMerge, gladeMap, listSquares, type Night, type Simulation, towers } from '../sim';
 import { createHud, type Hud } from './hud';
 import { createLettering } from './lettering';
+import { createProgress, type Progress } from './progress';
 
 const sprites = readSprites();
 const squares = listSquares(gladeMap);
@@ -68,10 +69,10 @@ describe('createHud', () => {
     it('are picked with the mouse', () => {
       startAgain();
       // The middle one in each row, and the button below them.
-      clickAt(218, 130);
-      clickAt(218, 215);
+      clickAt(218, 110);
+      clickAt(218, 180);
       expect(simulation.state.heroes).toEqual([]);
-      clickAt(320, 280);
+      clickAt(320, 295);
       expect(hero()).toMatchObject({ race: 'bear', heroClass: 'hunter' });
     });
 
@@ -119,6 +120,98 @@ describe('createHud', () => {
         expect(simulation.state.spells).toEqual([]);
         hud.cancel();
       }
+    });
+  });
+
+  describe('nights', () => {
+    const easy: Night = [{ strength: 0.01, bonus: 0, groups: [{ enemy: 'hound', count: 1, gap: 1, delay: 0 }] }];
+    let progress: Progress;
+    /** Goes from the title to the heroes. */
+    const open = (nights?: readonly Night[]): void => {
+      simulation = createSimulation(1, { ...(nights && { nights }), onEvent: (event) => hud?.handle(event) });
+      hud = createHud(simulation, sprites, places, progress);
+      hud.press(' ');
+      step();
+    };
+    const press = (...keys: readonly string[]): void => {
+      for (const key of keys) hud.press(key);
+      step();
+    };
+    /** Puts a tower next to the path and waits until the night is over. */
+    const playNight = (): void => {
+      press('1');
+      clickSquare(8);
+      press(' ');
+      for (let count = 0; count < 3000 && simulation.state.phase === 'wave'; count += 1) simulation.step();
+    };
+
+    beforeEach(() => {
+      progress = createProgress();
+    });
+
+    it('lead from one to the next, and heroes learn something in between', () => {
+      open([easy, easy]);
+      press(' ');
+      playNight();
+      expect(simulation.state).toMatchObject({ phase: 'won', night: 1 });
+      expect(progress.canLearn(progress.last)).toBe(true);
+      press(' ');
+      expect(hud.status).toBe('Fox Witch reaches level 2');
+      press('4', ' ');
+      expect(progress.of(progress.last)).toEqual({ nightsWon: 1, skills: ['pockets'] });
+      press(' ');
+      expect(simulation.state).toMatchObject({ phase: 'building', night: 2, heroes: [{ skills: ['pockets'] }] });
+    });
+
+    it('teach a hero with the mouse, too', () => {
+      progress.win(progress.last, 1);
+      open();
+      // The second card, and the button below the cards.
+      clickAt(240, 185);
+      clickAt(320, 285);
+      expect(progress.of(progress.last).skills).toEqual(['haste']);
+    });
+
+    it('do not teach the same night twice', () => {
+      progress.win(progress.last, 1);
+      progress.learn(progress.last, 'spell');
+      open([easy, easy]);
+      press('ArrowLeft', ' ');
+      expect(simulation.state.night).toBe(1);
+      playNight();
+      press(' ');
+      expect(progress.of(progress.last)).toEqual({ nightsWon: 1, skills: ['spell'] });
+      expect(hud.status).toBe('Who guards the glade?');
+    });
+
+    it('are locked until the hero has won the one before', () => {
+      open();
+      press('ArrowRight', 'ArrowRight');
+      // The last moon.
+      clickAt(295, 240);
+      press(' ');
+      expect(simulation.state.night).toBe(1);
+    });
+
+    it('are tried again after a loss', () => {
+      const lost: Night = [{ strength: 1000, bonus: 0, groups: [{ enemy: 'hound', count: 30, gap: 0.1, delay: 0 }] }];
+      for (const night of [1, 2]) progress.win(progress.last, night);
+      for (const skill of ['spell', 'spell'] as const) progress.learn(progress.last, skill);
+      open([easy, lost, easy]);
+      press('ArrowLeft', ' ');
+      playNight();
+      expect(simulation.state).toMatchObject({ phase: 'lost', night: 2 });
+      press(' ');
+      press(' ');
+      expect(simulation.state).toMatchObject({ phase: 'building', night: 2 });
+    });
+
+    it('belong to one hero: another one starts with the first', () => {
+      progress.win(progress.last, 1);
+      progress.learn(progress.last, 'spell');
+      open();
+      press('2', ' ');
+      expect(simulation.state).toMatchObject({ night: 1, heroes: [{ race: 'bear', skills: [] }] });
     });
   });
 

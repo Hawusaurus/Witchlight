@@ -4,26 +4,26 @@ import {
   findMerge,
   type GameEvent,
   gladeMap,
-  heroClasses,
   type HeroClass,
   listSquares,
   type Simulation,
-  type SpellData,
+  spellOf,
   type Square,
   type Tower,
   type TowerKind,
   towerKinds,
   towers as towerData,
-  upgradeCostOf,
 } from '../sim';
 import { EMPTY, glowCode, glowing, lighter } from '../render/palette';
 import type { Picture } from '../render/picture';
 import { ENEMY_CHEST, ENEMY_FEET, type Spot, spotOf, TILE, type TowerPlaces } from '../render/places';
 import type { Sprites } from '../render/sprites';
 import { createHeroPage, spellIcons } from './hero-choice';
+import { createLearnPage } from './learn-page';
 import { createLettering } from './lettering';
 import { type Box, createPanels, drawButton, ink, isInside, type UpgradeLayout } from './panels';
-import { classTexts, partTexts, problemTexts, raceTexts, spellProblemTexts, texts, towerTexts } from './texts';
+import { createProgress, type Progress } from './progress';
+import { classTexts, nameHero, nightTexts, partTexts, problemTexts, spellProblemTexts, texts, towerTexts } from './texts';
 
 /** What the mouse can point at. */
 type Target =
@@ -85,12 +85,13 @@ const kinds = towerKinds.filter((kind) => towerData[kind].parts.length === 1);
 const squares = listSquares(gladeMap);
 const neighbours = squares.flatMap((a) => squares.filter((b) => a.id < b.id && areNeighbours(a, b)).map((b) => [a, b] as const));
 
-export function createHud(simulation: Simulation, sprites: Sprites, places: TowerPlaces): Hud {
+export function createHud(simulation: Simulation, sprites: Sprites, places: TowerPlaces, progress: Progress = createProgress()): Hud {
   const { state } = simulation;
   const send = (command: Command): void => simulation.send(command);
   const lettering = createLettering(sprites);
   const panels = createPanels(sprites, lettering);
-  const heroPage = createHeroPage(panels, lettering);
+  const heroPage = createHeroPage(panels, lettering, progress);
+  const learnPage = createLearnPage(panels, lettering, progress);
 
   /** Sprites have some room for movement above them, which the cards leave out. */
   const firstRows = new Map(
@@ -99,7 +100,9 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
 
   let time = 0;
   /** The pages before the night. */
-  let page: 'title' | 'heroes' | undefined = 'title';
+  let page: 'title' | 'learn' | 'heroes' | undefined = 'title';
+  /** Whether the hero has just won the last night for the first time. */
+  let isFinished = false;
   let mouse: Spot | undefined;
   let held: TowerKind | undefined;
   /** Whether the player is about to cast. */
@@ -135,7 +138,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   };
   /** The part with the lowest level, which the key upgrades next. */
   const findNextPart = ({ parts }: Tower): number | undefined => {
-    const open = parts.flatMap((part, index) => (upgradeCostOf(part) === undefined ? [] : [{ index, level: part.level }]));
+    const open = parts.flatMap((part, index) => (simulation.upgradeCostOf(part) === undefined ? [] : [{ index, level: part.level }]));
     return open.sort((a, b) => a.level - b.level)[0]?.index;
   };
 
@@ -186,7 +189,11 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   });
   const beginBox = (): Box => centered(lettering.measure(texts.begin, 'font-big') + 26, 30, 146);
   const endingBox = (): Box => centered(224, 118, 54);
-  const againBox = (): Box => centered(lettering.measure(texts.playAgain, 'font-big') + 26, 30, 130);
+  const againText = (): string => {
+    if (state.phase === 'lost') return texts.tryAgain;
+    return progress.canLearn(heroPage.choice) ? texts.levelUp : texts.playAgain;
+  };
+  const againBox = (): Box => centered(lettering.measure(againText(), 'font-big') + 26, 30, 130);
 
   function findTarget(): Target | undefined {
     if (!mouse) return undefined;
@@ -263,13 +270,25 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     selected = undefined;
   }
 
-  /** Turns the page: from the title to the heroes, and from there into the night. */
-  function begin(): void {
-    if (page === 'title') {
-      page = 'heroes';
-      status = texts.heroTitle;
+  /** Goes to the heroes, or first to the new level of the one that has won a night. */
+  function showHeroes(): void {
+    if (progress.canLearn(heroPage.choice)) {
+      learnPage.open(heroPage.choice);
+      page = 'learn';
+      status = learnPage.title;
       return;
     }
+    heroPage.moveOn();
+    page = 'heroes';
+    status = texts.heroTitle;
+  }
+
+  /** Turns the page: from the title to the heroes, and from there into the night. */
+  function begin(): void {
+    // A player can also pick a hero who still has something to learn from another day.
+    if (page !== 'heroes' || progress.canLearn(heroPage.choice)) return showHeroes();
+    progress.play(heroPage.choice);
+    send({ type: 'choose-night', night: heroPage.night });
     send({ type: 'choose-heroes', heroes: [heroPage.choice] });
     page = undefined;
     status = texts.pickHint;
@@ -277,8 +296,10 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
 
   /** After a night, the player can pick another hero. */
   function playAgain(): void {
+    const { night } = state;
     send({ type: 'restart' });
-    page = 'heroes';
+    showHeroes();
+    if (state.phase === 'lost') heroPage.stay(night);
   }
 
   function startWave(): void {
@@ -304,7 +325,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     const hero = state.heroes[ME];
     const spot = simulation.findSpellAim(ME, x / TILE, (y - ENEMY_CHEST) / TILE);
     if (!hero || !spot) return;
-    const { radius }: SpellData = heroClasses[hero.heroClass];
+    const { radius } = spellOf(hero);
     const middle = spotOf(spot);
     drawCircle(picture, middle.x, middle.y + ENEMY_FEET, radius === undefined ? MARK_RADIUS : radius * TILE, spellColors[hero.heroClass]);
   }
@@ -321,7 +342,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     };
     const next = sign(6, 'icon-light', String(state.light), stirs.light, stirs.light > 0 ? ink.alarm : ink.dark);
     sign(next, 'icon-mote', String(state.motes), stirs.motes);
-    sign(-6, 'icon-night', `${state.wave}/${state.waveCount}`, 0);
+    sign(-6, 'icon-night', `Night ${state.night}: ${state.wave}/${state.waveCount}`, 0);
   }
 
   function drawCards(picture: Picture, target: Target | undefined): void {
@@ -360,7 +381,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     const box = spellBox();
     const isReady = hero.wait <= 0 && state.phase === 'wave';
     panels.frame(picture, isAiming ? 'card-selected' : 'card-disabled', box);
-    const { reload } = heroClasses[hero.heroClass];
+    const { reload } = spellOf(hero);
     const filled = Math.round((box.height - 4) * (1 - hero.wait / reload));
     if (isReady && !isAiming) panels.frame(picture, 'card', box);
     else if (!isAiming && filled > 0 && hero.wait > 0) {
@@ -396,8 +417,13 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     lettering.write(picture, texts.fullScreen, hint.x, hint.y, ink.light);
   }
 
+  const endingTexts = (): { readonly title: string; readonly about: string } => {
+    if (state.phase === 'lost') return texts.lost;
+    return isFinished ? texts.finished : texts.won;
+  };
+
   function drawEnding(picture: Picture, target: Target | undefined): void {
-    const { title, about } = state.phase === 'won' ? texts.won : texts.lost;
+    const { title, about } = endingTexts();
     const box = endingBox();
     panels.frame(picture, 'panel-paper', box);
     const middle = box.x + box.width / 2;
@@ -405,7 +431,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     lettering.wrap(about, box.width - 40).forEach((line, index) => {
       lettering.write(picture, line, Math.round(middle - lettering.measure(line) / 2), box.y + 38 + index * 12, ink.soft);
     });
-    drawButton(picture, panels, lettering, againBox(), texts.playAgain, target?.type === 'again', true);
+    drawButton(picture, panels, lettering, againBox(), againText(), target?.type === 'again', true);
   }
 
   /** Tells new players what to do next. */
@@ -435,6 +461,10 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     click(keep) {
       if (page === 'heroes') {
         if (heroPage.click(mouse)) begin();
+        return;
+      }
+      if (page === 'learn') {
+        if (learnPage.click(mouse)) showHeroes();
         return;
       }
       const target = findTarget();
@@ -480,12 +510,14 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
 
     press(key) {
       if (key === ' ' || key === 'Enter') {
+        if (page === 'learn') learnPage.learn();
         if (page) begin();
         else if (isOver()) playAgain();
         else if (state.phase === 'building') startWave();
         return true;
       }
       if (page === 'heroes') return heroPage.press(key);
+      if (page === 'learn') return learnPage.press(key);
       if (key === 'Escape') {
         putAway();
         return true;
@@ -530,8 +562,8 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
           return;
         }
         case 'heroes-chosen': {
-          const { race, heroClass } = heroPage.choice;
-          status = `${raceTexts[race].name} ${classTexts[heroClass].name}. ${texts.pickHint}`;
+          const { name = '' } = nightTexts[state.night - 1] ?? {};
+          status = `${nameHero(heroPage.choice)}. ${name}. ${texts.pickHint}`;
           return;
         }
         case 'spell-cast':
@@ -547,10 +579,12 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
         case 'won':
         case 'lost':
           putAway();
-          status = `${texts[event.type].title}. ${texts[event.type].about}`;
-          return;
-        case 'restarted':
-          status = texts.heroTitle;
+          if (event.type === 'won') {
+            const { nightsWon } = progress.of(heroPage.choice);
+            isFinished = state.night === state.nightCount && nightsWon < state.night;
+            progress.win(heroPage.choice, state.night);
+          }
+          status = `${endingTexts().title}. ${endingTexts().about}`;
           return;
         default:
       }
@@ -568,6 +602,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
       // A wave can end while the player is still aiming.
       if (state.phase !== 'wave') isAiming = false;
       heroPage.update(seconds);
+      learnPage.update(seconds);
     },
 
     paintSquares(picture) {
@@ -609,6 +644,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
       const target = findTarget();
       if (page === 'title') return drawTitle(screen, target);
       if (page === 'heroes') return heroPage.draw(screen, mouse);
+      if (page === 'learn') return learnPage.draw(screen, mouse);
 
       if (held && target?.type === 'square' && !towerOn(target.square)) {
         const { x, y } = places.footOn([target.square.id]);
@@ -644,6 +680,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
           hovered: target?.type === 'upgrade' ? target.part : undefined,
           next: findNextPart(own),
           motes: state.motes,
+          costOf: (part) => simulation.upgradeCostOf(part),
         });
       } else if (target?.type === 'tower') {
         const { x, y } = tipOf(target.tower);

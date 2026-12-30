@@ -100,6 +100,9 @@ const GEM_STEP = 4;
 /** Share of its growth that a tower repeats when a part gets better, so that it jumps a little. */
 const JUMP = 0.35;
 
+/** Share of the evening that is already over when the next night begins. */
+const LATER = 0.07;
+
 /** Someone is at home in the cottage. */
 const WINDOW: Spot = { x: 15 * TILE + 11, y: 8.4 * TILE - 15 };
 
@@ -145,12 +148,14 @@ export function createGladeView(sprites: Sprites): GladeView {
     attacks.set(id, { sprite: isMoonShot(kind, turn) && night in sprites ? (night as SpriteName) : day, time: 0 });
   };
 
-  function moodOf({ phase, wave, waveCount, light: left }: SimulationState): Mood {
+  function moodOf({ phase, night, wave, waveCount, light: left }: SimulationState): Mood {
     if (phase === 'lost' || left <= 0) return moods.dark;
     if (phase === 'won') return moods.dawn;
     // Evening falls wave by wave, and it gets darker while enemies are around.
     const hour = (wave - 1 + (phase === 'wave' ? 0.6 : 0)) / waveCount;
-    return mixMoods(moods.day, moods.dusk, Math.min(1, hour * 1.1));
+    // Every night begins a little later than the one before.
+    const start = (night - 1) * LATER;
+    return mixMoods(moods.day, moods.dusk, Math.min(1, start + (1 - start) * hour * 1.1));
   }
 
   function drawTower(picture: Picture, tower: Tower): void {
