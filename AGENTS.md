@@ -15,7 +15,9 @@ project setup commit has to make them real. Update this section when it does.
 ## Fixed requirements
 
 - Installable desktop game with a normal installer. Windows comes first.
-- Tower defense with RPG elements: the player picks a class and a race.
+- Classic tower defense seen from above: enemies follow paths and players place
+  towers. Players do not walk a character around the map.
+- RPG elements: the player picks a class and a race.
 - Races are humanoid animals (badger, fox, elk, bear, ...). Never humans.
 - Co-op: two players play together, upgrade towers together, and bind towers
   together into stronger ones. The game is also playable alone.
@@ -25,8 +27,8 @@ project setup commit has to make them real. Update this section when it does.
 
 Do not build on these as if they were decided. Ask first.
 
-- Whether the player controls a hero directly (proposed) or only places towers
-  from above.
+- How the player's character appears in a match. Proposed: it stands in the glade
+  and casts class spells where the player clicks.
 - How co-op connects two installed games: a small online server or one player
   hosting.
 - The concrete list of races, classes, towers and bindings.
