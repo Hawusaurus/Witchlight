@@ -122,4 +122,7 @@ it does not know. Until the game is signed:
   code. If something is broken or untested, say so instead of committing it as
   done.
 - Never commit secrets, `node_modules`, build output or installers.
-- Push only when the user asks.
+- Work directly on `main`, without pull requests. Push once a finished piece is
+  committed and its checks pass. Never force-push.
+- The repository is public. Commit with the GitHub noreply address, never with a
+  real email address.
