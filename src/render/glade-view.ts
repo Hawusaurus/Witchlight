@@ -138,6 +138,7 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
     renderer.setSize(clientWidth, clientHeight, false);
     frameMap(camera, map, clientWidth / clientHeight);
+    forest.watch(camera);
   };
   new ResizeObserver(resize).observe(canvas);
   resize();

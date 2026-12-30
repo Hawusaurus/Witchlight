@@ -1,4 +1,16 @@
-import { Color, Group, InstancedMesh, type Material, Matrix4, Quaternion, Euler, Vector3 } from 'three/webgpu';
+import {
+  type Camera,
+  Color,
+  Euler,
+  Frustum,
+  Group,
+  InstancedMesh,
+  type Material,
+  Matrix4,
+  Quaternion,
+  Sphere,
+  Vector3,
+} from 'three/webgpu';
 import { createRandom, type GameMap } from '../sim';
 import { createGlowMaterial, createMatteMaterial, type MatteOptions } from './materials';
 import type { ModelLibrary } from './models';
@@ -11,7 +23,30 @@ export interface Forest {
   clear(x: number, z: number, radius: number): void;
   /** Puts back everything that was cleared. */
   restore(): void;
+  /** Draws only what this camera can see. Call it again when the camera has changed. */
+  watch(camera: Camera): void;
 }
+
+/** One tree, stone or plant. */
+interface Growth {
+  readonly spot: Placement;
+  readonly place: Matrix4;
+  readonly tone: Color;
+  /** The space it fills, with a little room to move in the wind. */
+  readonly bounds: Sphere;
+  cleared: boolean;
+}
+
+/** All copies of one model. */
+interface Stand {
+  readonly growths: readonly Growth[];
+  readonly meshes: readonly InstancedMesh[];
+  /** Whether it makes room for towers. */
+  readonly clears: boolean;
+}
+
+/** How far the wind moves the highest leaves. */
+const WIND_ROOM = 0.3;
 
 /** Puts trees, stones, plants and the altar onto the map. Always the same way for the same map. */
 export function createForest(
@@ -25,8 +60,27 @@ export function createForest(
   const random = createRandom(1307);
   const glow = createGlowMaterial();
   const taken: TakenSpace[] = [];
-  const undergrowth: { mesh: InstancedMesh; spots: readonly Placement[] }[] = [];
-  const cleared: { mesh: InstancedMesh; index: number; place: Matrix4 }[] = [];
+  const stands: Stand[] = [];
+  let view: Frustum | undefined;
+
+  /** Sorts what the camera sees to the front of the list. The rest is only needed for its shadows. */
+  const arrange = ({ growths, meshes }: Stand): void => {
+    const standing = growths.filter(({ cleared }) => !cleared);
+    const isSeen = ({ bounds }: Growth): boolean => view?.intersectsSphere(bounds) ?? true;
+    const seen = standing.filter(isSeen);
+    const sorted = [...seen, ...standing.filter((growth) => !isSeen(growth))];
+    for (const mesh of meshes) {
+      sorted.forEach(({ place, tone }, index) => {
+        mesh.setMatrixAt(index, place);
+        mesh.setColorAt(index, tone);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.count = seen.length;
+      mesh.onBeforeShadow = () => (mesh.count = sorted.length);
+      mesh.onAfterShadow = () => (mesh.count = seen.length);
+    }
+  };
 
   const add = (
     name: string,
@@ -39,26 +93,35 @@ export function createForest(
     const parts = models.get(name);
     if (!parts) throw new Error(`The model files have no "${name}"`);
     if (placements.length === 0) return;
-    for (const { geometry, glows } of parts) {
-      const mesh = new InstancedMesh(geometry, glows ? glow : matte, placements.length);
-      const matrix = new Matrix4();
-      const tone = new Color();
-      placements.forEach((spot, index) => {
-        matrix.compose(
-          new Vector3(spot.x, terrain.height(spot.x, spot.z), spot.z),
-          new Quaternion().setFromEuler(new Euler(spot.lean, spot.turn, spot.lean * 0.6)),
-          new Vector3(spot.size, spot.size, spot.size),
-        );
-        mesh.setMatrixAt(index, matrix);
-        mesh.setColorAt(index, tone.setScalar(spot.tone));
-      });
+
+    const shape = new Sphere();
+    for (const { geometry } of parts) {
+      geometry.computeBoundingSphere();
+      if (geometry.boundingSphere) shape.union(geometry.boundingSphere);
+    }
+    const growths = placements.map((spot): Growth => {
+      const place = new Matrix4().compose(
+        new Vector3(spot.x, terrain.height(spot.x, spot.z), spot.z),
+        new Quaternion().setFromEuler(new Euler(spot.lean, spot.turn, spot.lean * 0.6)),
+        new Vector3(spot.size, spot.size, spot.size),
+      );
+      const bounds = shape.clone().applyMatrix4(place);
+      bounds.radius += WIND_ROOM;
+      return { spot, place, tone: new Color().setScalar(spot.tone), bounds, cleared: false };
+    });
+    const meshes = parts.map(({ geometry, glows }) => {
+      const mesh = new InstancedMesh(geometry, glows ? glow : matte, growths.length);
       mesh.name = name;
       mesh.castShadow = castShadow && !glows;
       mesh.receiveShadow = !glows;
       mesh.renderOrder = order;
+      mesh.frustumCulled = false;
       forest.add(mesh);
-      if (clears) undergrowth.push({ mesh, spots: placements });
-    }
+      return mesh;
+    });
+    const stand: Stand = { growths, meshes, clears };
+    stands.push(stand);
+    arrange(stand);
   };
 
   const { x, z } = map.witchlight;
@@ -72,32 +135,37 @@ export function createForest(
       const faces = layer.facing?.includes(layer.models[index] ?? '') ?? false;
       groups[index]?.push(faces ? { ...placement, turn: (placement.turn / Math.PI - 1) * 0.6 } : placement);
     }
-    // Trees first: whatever they cover does not have to be drawn.
+    // Trees first, and the nearest ones first: whatever they cover does not have to be drawn.
     const order = layer.leafy ? 1 : 0;
     layer.models.forEach((name, index) =>
-      add(name, groups[index] ?? [], matte, layer.castShadow ?? true, order, !layer.tree),
+      add(name, (groups[index] ?? []).sort((a, b) => b.z - a.z), matte, layer.castShadow ?? true, order, !layer.tree),
     );
   }
   return {
     object: forest,
     clear(clearX, clearZ, radius) {
-      for (const { mesh, spots } of undergrowth) {
-        spots.forEach((spot, index) => {
-          if (Math.hypot(spot.x - clearX, spot.z - clearZ) > radius) return;
-          const place = new Matrix4();
-          mesh.getMatrixAt(index, place);
-          cleared.push({ mesh, index, place });
-          mesh.setMatrixAt(index, new Matrix4().makeScale(0, 0, 0));
-          mesh.instanceMatrix.needsUpdate = true;
-        });
+      for (const stand of stands) {
+        if (!stand.clears) continue;
+        const inTheWay = stand.growths.filter(
+          ({ spot, cleared }) => !cleared && Math.hypot(spot.x - clearX, spot.z - clearZ) <= radius,
+        );
+        if (inTheWay.length === 0) continue;
+        for (const growth of inTheWay) growth.cleared = true;
+        arrange(stand);
       }
     },
     restore() {
-      // Backwards, because a spot can have been cleared twice.
-      for (const { mesh, index, place } of cleared.splice(0).reverse()) {
-        mesh.setMatrixAt(index, place);
-        mesh.instanceMatrix.needsUpdate = true;
+      for (const stand of stands) {
+        if (!stand.growths.some(({ cleared }) => cleared)) continue;
+        for (const growth of stand.growths) growth.cleared = false;
+        arrange(stand);
       }
+    },
+    watch(camera) {
+      camera.updateMatrixWorld();
+      const seen = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      view = new Frustum().setFromProjectionMatrix(seen, camera.coordinateSystem);
+      for (const stand of stands) arrange(stand);
     },
   };
 }
