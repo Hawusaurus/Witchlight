@@ -32,15 +32,94 @@ describe('createHud', () => {
     simulation = createSimulation(1, { motes: 1000, onEvent: (event) => hud?.handle(event) });
     hud = createHud(simulation, sprites, places);
     step();
+    // From the title to the heroes, and from there into the night.
+    hud.press(' ');
     hud.press(' ');
     step();
   });
 
-  it('starts with the title, and only then with the night', () => {
+  it('starts with the title and the heroes, and only then with the night', () => {
     expect(simulation.state.phase).toBe('building');
     hud.press(' ');
     step();
     expect(simulation.state.phase).toBe('wave');
+  });
+
+  describe('heroes', () => {
+    const hero = () => simulation.state.heroes[0];
+    const startAgain = (): void => {
+      simulation = createSimulation(1, { motes: 1000, onEvent: (event) => hud?.handle(event) });
+      hud = createHud(simulation, sprites, places);
+      hud.press(' ');
+      step();
+    };
+
+    it('are picked with keys', () => {
+      startAgain();
+      expect(simulation.state.heroes).toEqual([]);
+      hud.press('3');
+      hud.press('5');
+      hud.press(' ');
+      step();
+      expect(hero()).toMatchObject({ race: 'otter', heroClass: 'hunter' });
+      expect(hud.status).toContain('Otter Hunter');
+    });
+
+    it('are picked with the mouse', () => {
+      startAgain();
+      // The middle one in each row, and the button below them.
+      clickAt(218, 130);
+      clickAt(218, 215);
+      expect(simulation.state.heroes).toEqual([]);
+      clickAt(320, 280);
+      expect(hero()).toMatchObject({ race: 'bear', heroClass: 'hunter' });
+    });
+
+    it('can be changed after a night', () => {
+      const lost = { strength: 1000, bonus: 0, groups: [{ enemy: 'hound', count: 30, gap: 0.1, delay: 0 }] } as const;
+      simulation = createSimulation(1, { waves: [lost], onEvent: (event) => hud?.handle(event) });
+      hud = createHud(simulation, sprites, places);
+      for (let count = 0; count < 3; count += 1) {
+        hud.press(' ');
+        step();
+      }
+      for (let count = 0; count < 3000 && simulation.state.phase === 'wave'; count += 1) simulation.step();
+      expect(simulation.state.phase).toBe('lost');
+      hud.press(' ');
+      step();
+      hud.press('2');
+      hud.press(' ');
+      step();
+      expect(simulation.state).toMatchObject({ phase: 'building', heroes: [{ race: 'bear', heroClass: 'witch' }] });
+    });
+
+    it('cast with a key and a click on the path', () => {
+      hud.press('q');
+      clickAt(100, 70);
+      expect(simulation.state.spells).toEqual([]);
+      hud.press(' ');
+      for (let count = 0; count < 200; count += 1) step();
+      hud.press('Q');
+      clickAt(100, 70);
+      expect(simulation.state.spells).toMatchObject([{ heroClass: 'witch' }]);
+      expect(hud.status).toBe('Hex cast');
+      // It is not ready again, so the next click does nothing.
+      hud.press('q');
+      clickAt(150, 70);
+      expect(simulation.state.spells).toHaveLength(1);
+    });
+
+    it('put their spell away again', () => {
+      hud.press(' ');
+      for (let count = 0; count < 200; count += 1) step();
+      for (const putAway of [() => hud.press('q'), () => hud.press('Escape'), () => hud.cancel(), () => hud.press('1')]) {
+        hud.press('q');
+        putAway();
+        clickAt(100, 70);
+        expect(simulation.state.spells).toEqual([]);
+        hud.cancel();
+      }
+    });
   });
 
   it('places the tower that the player picked', () => {
@@ -61,7 +140,7 @@ describe('createHud', () => {
   });
 
   it('picks a tower from its card', () => {
-    clickAt(320, 340);
+    clickAt(300, 340);
     clickSquare(12);
     expect(simulation.state.towers).toMatchObject([{ kind: 'thorn' }]);
   });
@@ -138,6 +217,7 @@ describe('createHud', () => {
   it('does not take a tower the players cannot pay for', () => {
     simulation = createSimulation(1, { motes: towers.thorn.cost });
     hud = createHud(simulation, sprites, places);
+    hud.press(' ');
     hud.press(' ');
     hud.press('1');
     expect(hud.isHolding).toBe(false);

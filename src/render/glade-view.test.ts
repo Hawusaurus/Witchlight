@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import data from '../../assets/sprites/sprites.json';
-import { createSimulation, findMerge, type GameEvent, HIGHEST_LEVEL, type TowerKind, towerKinds, towers } from '../sim';
+import {
+  classNames,
+  createSimulation,
+  findMerge,
+  type GameEvent,
+  HIGHEST_LEVEL,
+  raceNames,
+  type TowerKind,
+  towerKinds,
+  towers,
+} from '../sim';
 import { createGladeView } from './glade-view';
 import { colorCode, glowCode, type Ramp } from './palette';
 import { createPicture } from './picture';
@@ -21,6 +31,10 @@ describe('createGladeView', () => {
     const strong = { strength: 6, bonus: 0, groups: [{ enemy: 'hollow', count: 12, gap: 0.7, delay: 0 }] } as const;
     const simulation = createSimulation(1, {
       motes: 10_000,
+      heroes: [
+        { race: 'fox', heroClass: 'hunter' },
+        { race: 'bear', heroClass: 'witch' },
+      ],
       waves: [strong, { ...strong, strength: 400, groups: [{ enemy: 'hound', count: 30, gap: 0.2, delay: 0 }] }],
       onEvent: (event) => {
         seen.add(event.type);
@@ -61,6 +75,13 @@ describe('createGladeView', () => {
 
     for (let count = 0; count < 6000 && state.phase !== 'lost'; count += 1) {
       if (state.phase === 'building') simulation.send({ type: 'start-wave' });
+      // Casts as often as possible, at the enemies that are about to fall.
+      const [weakest] = state.enemies.toSorted((a, b) => a.health / a.fullHealth - b.health / b.fullHealth);
+      state.heroes.forEach(({ wait }, hero) => {
+        if (weakest && weakest.health < weakest.fullHealth && wait === 0) {
+          simulation.send({ type: 'cast-spell', hero, x: weakest.x, z: weakest.z });
+        }
+      });
       step();
     }
     expect(state.phase).toBe('lost');
@@ -68,6 +89,11 @@ describe('createGladeView', () => {
     for (let count = 0; count < 30; count += 1) step();
 
     const all: readonly GameEvent['type'][] = [
+      'heroes-chosen',
+      'spell-cast',
+      'spell-jumped',
+      'decoy-placed',
+      'decoy-gone',
       'tower-placed',
       'towers-merged',
       'part-upgraded',
@@ -84,4 +110,38 @@ describe('createGladeView', () => {
     ];
     expect([...seen].sort()).toEqual([...all].sort());
   });
+
+  it.each(raceNames.flatMap((race) => classNames.map((heroClass) => ({ race, heroClass }))))(
+    'shows a $race $heroClass, at rest and while it casts',
+    (hero) => {
+      const view = createGladeView(readSprites());
+      const simulation = createSimulation(1, { heroes: [hero], onEvent: (event) => view.handle(event) });
+      const { state } = simulation;
+      const shoot = (): Uint8Array => {
+        const picture = createPicture(640, 360);
+        view.draw(picture, state, 1);
+        expect(picture.pixels.every((code) => colors.has(code))).toBe(true);
+        return picture.pixels.slice();
+      };
+      const wait = (steps: number): void => {
+        for (let count = 0; count < steps; count += 1) {
+          simulation.step();
+          view.update(STEP, state, 1);
+        }
+      };
+      /** Pixels around the first hero that are different. */
+      const changes = (a: Uint8Array, b: Uint8Array): number =>
+        a.reduce((sum, code, at) => sum + Number(code !== b[at] && Math.hypot((at % 640) - 403, Math.floor(at / 640) - 255) < 22), 0);
+
+      wait(60);
+      const atRest = shoot();
+      simulation.send({ type: 'start-wave' });
+      wait(120);
+      const [enemy] = state.enemies;
+      simulation.send({ type: 'cast-spell', hero: 0, x: enemy?.x ?? 0, z: enemy?.z ?? 0 });
+      wait(8);
+      expect(state.spells).toHaveLength(1);
+      expect(changes(atRest, shoot())).toBeGreaterThan(60);
+    },
+  );
 });

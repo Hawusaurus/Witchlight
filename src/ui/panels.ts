@@ -60,8 +60,23 @@ export interface Panels {
     tipX: number,
     options: UpgradeOptions,
   ): void;
+  /** A title with some lines below, in a bubble. */
+  tell(picture: Picture, title: string, about: string, tipX: number, tipY: number): void;
   /** One line in a bubble. */
   say(picture: Picture, text: string, tipX: number, tipY: number): void;
+}
+
+export function drawButton(
+  picture: Picture,
+  panels: Panels,
+  lettering: Lettering,
+  box: Box,
+  text: string,
+  isHovered: boolean,
+  big = false,
+): void {
+  panels.frame(picture, isHovered ? 'button-hover' : 'button', box);
+  lettering.write(picture, text, box.x + (big ? 13 : 10), box.y + (big ? 6 : 7), ink.dark, big ? 'font-big' : 'font');
 }
 
 export function createPanels(sprites: Sprites, lettering: Lettering): Panels {
@@ -184,6 +199,14 @@ export function createPanels(sprites: Sprites, lettering: Lettering): Panels {
         put(picture, 'icon-mote', priceX - 14, box.y + 4);
         lettering.write(picture, price, priceX, box.y + 5, isOpen ? ink.dark : ink.alarm);
       });
+    },
+
+    tell(picture, title, about, tipX, tipY) {
+      const lines = lettering.wrap(about, 160);
+      const width = Math.max(lettering.measure(title, 'font-big'), ...lines.map((line) => lettering.measure(line))) + 15;
+      const { x, y } = bubble(picture, tipX, tipY, width, 28 + lines.length * 11);
+      lettering.write(picture, title, x + 8, y + 6, ink.dark, 'font-big');
+      lines.forEach((line, index) => lettering.write(picture, line, x + 8, y + 25 + index * 11, ink.soft));
     },
 
     say(picture, text, tipX, tipY) {

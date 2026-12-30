@@ -1,6 +1,6 @@
 import data from '../../assets/sprites/sprites.json';
 import sheetUrl from '../../assets/sprites/sprites.png';
-import type { TowerKind } from '../sim';
+import type { HeroChoice, TowerKind } from '../sim';
 import { codeOfColor, EMPTY } from './palette';
 import type { Spot } from './places';
 
@@ -21,6 +21,12 @@ export type Sprites = Readonly<Record<SpriteName, Sprite>>;
 /** Where the attacks of a tower start, counted from the pixel it stands on. */
 export function heartOf(kind: TowerKind): Spot {
   const [x = 0, y = 0] = data.hearts[kind];
+  return { x, y };
+}
+
+/** Where the spell of a hero starts, counted from the pixel it stands on. */
+export function handOf({ race, heroClass }: HeroChoice): Spot {
+  const [x = 0, y = 0] = data.hands[`${race}-${heroClass}`];
   return { x, y };
 }
 

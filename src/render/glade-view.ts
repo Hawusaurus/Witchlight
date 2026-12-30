@@ -3,7 +3,9 @@ import {
   type GameEvent,
   gladeMap,
   GROWTH_SECONDS,
+  type HeroChoice,
   type Part,
+  type Race,
   type SimulationState,
   type Tower,
   type TowerKind,
@@ -13,7 +15,7 @@ import { PULL } from './effects/building';
 import { createGround, paintShadow } from './ground';
 import { colorCode, glowing, lighter, type Mood, mixMoods, moods, onlyColor } from './palette';
 import type { Picture } from './picture';
-import { createTowerPlaces, ENEMY_FEET, type Spot, spotBetween, spotOf, type Thing, TILE, type TowerPlaces } from './places';
+import { createTowerPlaces, ENEMY_FEET, heroSpots, type Spot, spotBetween, spotOf, type Thing, TILE, type TowerPlaces } from './places';
 import { powerOf } from './power';
 import { createScenery } from './scenery';
 import type { SpriteName, Sprites } from './sprites';
@@ -37,12 +39,20 @@ const FLASH_SECONDS = 0.08;
 
 const flash = onlyColor(colorCode('bone', 2));
 
-/** The heroes watch over the Witchlight. */
-const HEROES: readonly (readonly [sprite: SpriteName, x: number, z: number, shadow: number])[] = [
-  ['fox-witch-down', 25.2, 17.1, 7],
-  ['bear-druid-down', 28.2, 17.3, 8],
-  ['otter-hunter-down', 29.4, 11.8, 7],
+interface Guard extends Spot {
+  readonly hero: HeroChoice;
+}
+/** These three watch over the Witchlight until the players have picked their own heroes. */
+const FRIENDS: readonly Guard[] = [
+  { hero: { race: 'fox', heroClass: 'witch' }, x: 25.2 * TILE, y: 17.1 * TILE },
+  { hero: { race: 'bear', heroClass: 'druid' }, x: 28.2 * TILE, y: 17.3 * TILE },
+  { hero: { race: 'otter', heroClass: 'hunter' }, x: 29.4 * TILE, y: 11.8 * TILE },
 ];
+/** The width of their shadows. */
+const SHADOWS: Readonly<Record<Race, number>> = { fox: 7, bear: 8, otter: 7 };
+/** How long a hero winds up and then holds its pose. */
+const WIND_UP = 0.08;
+const CAST_SECONDS = 0.75;
 /** How far the light of a tower reaches on the ground, in pixels. */
 const HALOS: Readonly<Record<TowerKind, number>> = {
   lantern: 27,
@@ -88,7 +98,8 @@ export function createGladeView(sprites: Sprites): GladeView {
   const attacks = new Map<number, Attack>();
   /** Seconds that an enemy goes on flashing after a hit. */
   const flashes = new Map<number, number>();
-  let cast = 0;
+  /** Seconds since the heroes began to cast. */
+  let cast = CAST_SECONDS;
 
   const standing: readonly Thing[] = [
     ...scenery.props.map(({ sprite, x, y }) => ({
@@ -139,11 +150,23 @@ export function createGladeView(sprites: Sprites): GladeView {
   /** The radius of its light on the ground. It grows with upgrades. */
   const haloOf = (tower: Tower): number => HALOS[tower.kind] * (1 + 0.2 * powerOf(tower));
 
+  const guardsOf = ({ heroes }: SimulationState): readonly Guard[] =>
+    heroes.length === 0
+      ? FRIENDS
+      : heroes.flatMap((hero, index) => heroSpots.slice(index, index + 1).map((spot) => ({ hero, ...spot })));
+
+  function drawGuard(picture: Picture, { hero, x, y }: Guard, index: number): void {
+    const casts = cast < CAST_SECONDS;
+    const frame = casts ? Number(cast >= WIND_UP) : time * 4 + index;
+    picture.stamp(sprites[`${hero.race}-${hero.heroClass}-${casts ? 'cast' : 'down'}`], frame, x, y);
+  }
+
   function drawEnemy(picture: Picture, enemy: Enemy, { x, y }: Spot): void {
-    const { kind, dirX, dirZ, sleeping, distance, health, fullHealth } = enemy;
+    const { kind, dirX, dirZ, sleeping, playing, distance, health, fullHealth } = enemy;
     const side = Math.abs(dirX) > Math.abs(dirZ);
     const sprite = sprites[`${kind}-${side ? 'side' : dirZ > 0 ? 'down' : 'up'}`];
-    const frame = sleeping > 0 ? 0 : distance * 3.2;
+    // They hop on the spot while they play.
+    const frame = sleeping > 0 ? 0 : playing > 0 ? time * 9 : distance * 3.2;
     const breath = 1 + 0.05 * Math.sin(time * 4);
     picture.stamp(sprite, frame, x, y, {
       mirrored: side && dirX < 0,
@@ -173,7 +196,10 @@ export function createGladeView(sprites: Sprites): GladeView {
           return;
         case 'towers-merged':
           ages.set(event.tower.id, -PULL);
-          cast = 0.9;
+          cast = 0;
+          return;
+        case 'spell-cast':
+          cast = 0;
           return;
         case 'part-upgraded':
           // Not while its parts are still being pulled together.
@@ -203,7 +229,7 @@ export function createGladeView(sprites: Sprites): GladeView {
 
     update(seconds, state, alpha) {
       time += seconds;
-      cast = Math.max(0, cast - seconds);
+      cast += seconds;
       mood = mixMoods(mood, moodOf(state), 1 - Math.exp(-seconds * MOOD_PACE));
       for (const [id, age] of ages) ages.set(id, age + seconds);
       for (const [id, left] of flashes) {
@@ -225,6 +251,7 @@ export function createGladeView(sprites: Sprites): GladeView {
         return { enemy, x, y: y + ENEMY_FEET };
       });
       const isLit = state.light > 0;
+      const guards = guardsOf(state);
       const lamps = isLit ? state.towers.filter(({ kind }) => HALOS[kind] > 0) : [];
       const flicker = Math.round(Math.sin(time * 3) * 1.5);
       const halo = 40 + 22 * (state.light / state.fullLight) + flicker;
@@ -232,7 +259,7 @@ export function createGladeView(sprites: Sprites): GladeView {
       picture.copy(ground);
       paintSquares?.(picture);
       for (const { x, y } of enemies) paintShadow(picture, x, y, 8);
-      for (const [, x, z, shadow] of HEROES) paintShadow(picture, x * TILE, z * TILE, shadow);
+      for (const { hero, x, y } of guards) paintShadow(picture, x, y, SHADOWS[hero.race]);
       for (const tower of state.towers) {
         const { x, y } = places.footOf(tower);
         paintShadow(picture, x, y, tower.squares.length > 1 ? 14 : 8);
@@ -251,14 +278,7 @@ export function createGladeView(sprites: Sprites): GladeView {
         ...effects.things(),
         ...state.towers.map((tower) => ({ y: places.footOf(tower).y, draw: () => drawTower(picture, tower) })),
         ...enemies.map(({ enemy, ...spot }) => ({ y: spot.y, draw: () => drawEnemy(picture, enemy, spot) })),
-        ...HEROES.map(([sprite, x, z], index) => ({
-          y: z * TILE,
-          draw: () => {
-            const casts = sprite === 'fox-witch-down' && cast > 0;
-            const frame = casts ? Math.max(0, 1 - Math.floor(cast * 5)) : time * 4 + index;
-            picture.stamp(sprites[casts ? 'fox-witch-cast' : sprite], frame, x * TILE, z * TILE);
-          },
-        })),
+        ...guards.map((guard, index) => ({ y: guard.y, draw: () => drawGuard(picture, guard, index) })),
       ];
       if (isLit) {
         const size = 0.65 + 0.35 * (state.light / state.fullLight);

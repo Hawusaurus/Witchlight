@@ -4,8 +4,11 @@ import {
   findMerge,
   type GameEvent,
   gladeMap,
+  heroClasses,
+  type HeroClass,
   listSquares,
   type Simulation,
+  type SpellData,
   type Square,
   type Tower,
   type TowerKind,
@@ -15,16 +18,20 @@ import {
 } from '../sim';
 import { EMPTY, glowCode, glowing, lighter } from '../render/palette';
 import type { Picture } from '../render/picture';
-import { ENEMY_FEET, type Spot, spotOf, TILE, type TowerPlaces } from '../render/places';
+import { ENEMY_CHEST, ENEMY_FEET, type Spot, spotOf, TILE, type TowerPlaces } from '../render/places';
 import type { Sprites } from '../render/sprites';
+import { createHeroPage, spellIcons } from './hero-choice';
 import { createLettering } from './lettering';
-import { type Box, createPanels, ink, isInside, type UpgradeLayout } from './panels';
-import { partTexts, problemTexts, texts, towerTexts } from './texts';
+import { type Box, createPanels, drawButton, ink, isInside, type UpgradeLayout } from './panels';
+import { classTexts, partTexts, problemTexts, raceTexts, spellProblemTexts, texts, towerTexts } from './texts';
 
 /** What the mouse can point at. */
 type Target =
   | { readonly type: 'begin' | 'wave' | 'again' }
   | { readonly type: 'card'; readonly kind: TowerKind }
+  | { readonly type: 'spell' }
+  /** A spot for the spell in the hand. */
+  | { readonly type: 'aim'; readonly spot: Spot }
   | { readonly type: 'merge'; readonly pair: Pair }
   | { readonly type: 'tower'; readonly tower: Tower }
   /** A row of the window for upgrades, or the space around the rows. */
@@ -61,7 +68,19 @@ export interface Hud {
 }
 
 const CARD = { width: 34, height: 33, gap: 2 };
+/** Between the towers and the spell. */
+const SPELL_GAP = 6;
 const NOTE_SECONDS = 1.4;
+/** Which of the heroes this player is. */
+const ME = 0;
+/** The ring around a single enemy, in pixels. */
+const MARK_RADIUS = 15;
+const spellColors: Readonly<Record<HeroClass, number>> = {
+  witch: glowCode('plum', 3),
+  hunter: glowCode('gold', 2),
+  // The lightest green, because the ring lies on grass.
+  druid: glowCode('grass', 5),
+};
 const kinds = towerKinds.filter((kind) => towerData[kind].parts.length === 1);
 const squares = listSquares(gladeMap);
 const neighbours = squares.flatMap((a) => squares.filter((b) => a.id < b.id && areNeighbours(a, b)).map((b) => [a, b] as const));
@@ -71,6 +90,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   const send = (command: Command): void => simulation.send(command);
   const lettering = createLettering(sprites);
   const panels = createPanels(sprites, lettering);
+  const heroPage = createHeroPage(panels, lettering);
 
   /** Sprites have some room for movement above them, which the cards leave out. */
   const firstRows = new Map(
@@ -78,18 +98,23 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   );
 
   let time = 0;
-  let isTitle = true;
+  /** The pages before the night. */
+  let page: 'title' | 'heroes' | undefined = 'title';
   let mouse: Spot | undefined;
   let held: TowerKind | undefined;
+  /** Whether the player is about to cast. */
+  let isAiming = false;
   /** The id of the tower whose window for upgrades is open. */
   let selected: number | undefined;
   /** A short message at the mouse. */
   let note = { text: '', left: 0 };
   /** Seconds that a sign goes on reacting to a change. */
-  const stirs = { light: 0, motes: 0 };
+  const stirs = { light: 0, motes: 0, spell: 0 };
   let lastMotes = state.motes;
+  let lastWait = 0;
   let hasMerged = false;
   let hasUpgraded = false;
+  let hasCast = false;
   let status = '';
   let edges: Box = { x: 0, y: 0, width: 640, height: 360 };
 
@@ -114,7 +139,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
 
   /** All neighbours that can merge. Those the players cannot pay for are left out. */
   function findPairs(): readonly Pair[] {
-    if (held || isTitle) return [];
+    if (held || isAiming || page) return [];
     return neighbours.flatMap(([a, b]): readonly Pair[] => {
       const [first, second] = [towerOn(a), towerOn(b)];
       const kind = first && second && first !== second && findMerge(first.kind, second.kind);
@@ -126,12 +151,16 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   }
 
   const cardPanel = (): Box => {
-    const width = kinds.length * (CARD.width + CARD.gap) - CARD.gap + 12;
+    const width = kinds.length * (CARD.width + CARD.gap) + SPELL_GAP + CARD.width + 12;
     return { x: Math.round(edges.x + (edges.width - width) / 2), y: edges.y + edges.height - 43, width, height: 41 };
   };
   const cardBox = (index: number): Box => {
     const { x, y } = cardPanel();
     return { x: x + 6 + index * (CARD.width + CARD.gap), y: y + 4, width: CARD.width, height: CARD.height };
+  };
+  const spellBox = (): Box => {
+    const box = cardBox(kinds.length);
+    return { ...box, x: box.x + SPELL_GAP };
   };
   const waveText = (): string => (state.wave === 1 ? texts.firstWave : texts.nextWave);
   const waveBox = (): Box => {
@@ -152,7 +181,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     if (!mouse) return undefined;
     const { x, y } = mouse;
     const isAt = (box: Box): boolean => isInside(box, x, y);
-    if (isTitle) return isAt(beginBox()) ? { type: 'begin' } : undefined;
+    if (page) return page === 'title' && isAt(beginBox()) ? { type: 'begin' } : undefined;
     if (isOver()) return isAt(againBox()) ? { type: 'again' } : undefined;
     const own = findSelected();
     if (own) {
@@ -163,7 +192,9 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     }
     const card = kinds.findIndex((_, index) => isAt(cardBox(index)));
     if (kinds[card]) return { type: 'card', kind: kinds[card] };
+    if (isAt(spellBox())) return { type: 'spell' };
     if (state.phase === 'building' && isAt(waveBox())) return { type: 'wave' };
+    if (isAiming) return { type: 'aim', spot: mouse };
     const pair = findPairs().find((other) => Math.hypot(other.x - x, other.y - y) < 9);
     if (pair) return { type: 'merge', pair };
     const square = squares.find((spot) => Math.abs(spot.x * TILE - x) <= TILE / 2 && Math.abs(spot.z * TILE - y) <= TILE / 2);
@@ -186,6 +217,26 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     if (state.motes < towerData[kind].cost) say(problemTexts.motes);
     else held = held === kind ? undefined : kind;
     selected = undefined;
+    isAiming = false;
+  }
+
+  /** Takes the spell into the hand, or puts it back. */
+  function aim(): void {
+    const hero = state.heroes[ME];
+    if (!hero) return;
+    const wasAiming = isAiming;
+    putAway();
+    if (state.phase !== 'wave') return say(spellProblemTexts.calm);
+    if (hero.wait > 0) return say(spellProblemTexts.wait);
+    isAiming = !wasAiming;
+  }
+
+  function cast({ x, y }: Spot): void {
+    const [groundX, groundZ] = [x / TILE, (y - ENEMY_CHEST) / TILE];
+    const problem = simulation.findSpellProblem(ME, groundX, groundZ);
+    if (problem) return say(spellProblemTexts[problem]);
+    send({ type: 'cast-spell', hero: ME, x: groundX, z: groundZ });
+    isAiming = false;
   }
 
   function upgrade(tower: Tower, part: number): void {
@@ -196,12 +247,26 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
 
   function putAway(): void {
     held = undefined;
+    isAiming = false;
     selected = undefined;
   }
 
+  /** Turns the page: from the title to the heroes, and from there into the night. */
   function begin(): void {
-    isTitle = false;
+    if (page === 'title') {
+      page = 'heroes';
+      status = texts.heroTitle;
+      return;
+    }
+    send({ type: 'choose-heroes', heroes: [heroPage.choice] });
+    page = undefined;
     status = texts.pickHint;
+  }
+
+  /** After a night, the player can pick another hero. */
+  function playAgain(): void {
+    send({ type: 'restart' });
+    page = 'heroes';
   }
 
   function startWave(): void {
@@ -210,15 +275,26 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   }
 
   /** A lighter circle with a dashed edge that slowly turns. */
-  function drawRange(picture: Picture, x: number, y: number, kind: TowerKind): void {
-    const radius = towerData[kind].range * TILE;
+  function drawCircle(picture: Picture, x: number, y: number, radius: number, color = glowCode('gold', 3)): void {
     const steps = Math.round(radius * 6.3);
     picture.ellipse(x, y, radius, radius, lighter);
     for (let step = 0; step < steps; step += 1) {
       if ((step + Math.floor(time * 10)) % 12 > 7) continue;
       const angle = (step / steps) * Math.PI * 2;
-      picture.box(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius, 1, 2, glowCode('gold', 3));
+      picture.box(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius, 1, 2, color);
     }
+  }
+  const drawRange = (picture: Picture, x: number, y: number, kind: TowerKind): void =>
+    drawCircle(picture, x, y, towerData[kind].range * TILE);
+
+  /** Shows where the spell in the hand would land. */
+  function drawAim(picture: Picture, { x, y }: Spot): void {
+    const hero = state.heroes[ME];
+    const spot = simulation.findSpellAim(ME, x / TILE, (y - ENEMY_CHEST) / TILE);
+    if (!hero || !spot) return;
+    const { radius }: SpellData = heroClasses[hero.heroClass];
+    const middle = spotOf(spot);
+    drawCircle(picture, middle.x, middle.y + ENEMY_FEET, radius === undefined ? MARK_RADIUS : radius * TILE, spellColors[hero.heroClass]);
   }
 
   function drawSigns(picture: Picture): void {
@@ -265,15 +341,44 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     });
   }
 
-  function drawButton(picture: Picture, box: Box, text: string, isHovered: boolean, big = false): void {
-    panels.frame(picture, isHovered ? 'button-hover' : 'button', box);
-    lettering.write(picture, text, box.x + (big ? 13 : 10), box.y + (big ? 6 : 7), ink.dark, big ? 'font-big' : 'font');
+  /** The spell fills up again from the bottom while it is not ready. */
+  function drawSpell(picture: Picture, isHovered: boolean): void {
+    const hero = state.heroes[ME];
+    if (!hero) return;
+    const box = spellBox();
+    const isReady = hero.wait <= 0 && state.phase === 'wave';
+    panels.frame(picture, isAiming ? 'card-selected' : 'card-disabled', box);
+    const { reload } = heroClasses[hero.heroClass];
+    const filled = Math.round((box.height - 4) * (1 - hero.wait / reload));
+    if (isReady && !isAiming) panels.frame(picture, 'card', box);
+    else if (!isAiming && filled > 0 && hero.wait > 0) {
+      picture.box(box.x + 2, box.y + box.height - 2 - filled, box.width - 4, filled, glowCode('wood', 3));
+    }
+    const lift = isReady && (isHovered || isAiming) ? 1 : 0;
+    const icon = spellIcons[hero.heroClass];
+    const { width, height } = sprites[icon];
+    panels.put(picture, icon, box.x + Math.round((box.width - width) / 2), box.y + Math.round((box.height - height) / 2) + 2 - lift);
+    lettering.write(picture, 'Q', box.x + 3, box.y + 3, ink.soft);
+    if (hero.wait > 0) {
+      const seconds = String(Math.ceil(hero.wait));
+      const wide = lettering.measure(seconds) + 3;
+      picture.box(box.x + box.width - 2 - wide, box.y + box.height - 12, wide, 10, ink.dark);
+      lettering.write(picture, seconds, box.x + box.width - wide, box.y + box.height - 11, glowCode('bone', 0));
+    }
+    // It shines for a moment as soon as it is ready again.
+    if (stirs.spell <= 0) return;
+    const reach = Math.round((0.5 - stirs.spell) * 12);
+    for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      const [cornerX, cornerY] = [box.x + (x < 0 ? -reach : box.width - 1 + reach), box.y + (y < 0 ? -reach : box.height - 1 + reach)];
+      picture.box(cornerX - 1, cornerY, 3, 1, spellColors[hero.heroClass]);
+      picture.box(cornerX, cornerY - 1, 1, 3, spellColors[hero.heroClass]);
+    }
   }
 
   function drawTitle(picture: Picture, target: Target | undefined): void {
     const { x, y } = centered(sprites.logo.width, 0, 58);
     panels.put(picture, 'logo', x, y + Math.round(Math.sin(time * 1.6) * 2));
-    drawButton(picture, beginBox(), texts.begin, target?.type === 'begin', true);
+    drawButton(picture, panels, lettering, beginBox(), texts.begin, target?.type === 'begin', true);
     const hint = centered(lettering.measure(texts.fullScreen), 0, 340);
     lettering.write(picture, texts.fullScreen, hint.x + 1, hint.y + 1, glowCode('line', 0));
     lettering.write(picture, texts.fullScreen, hint.x, hint.y, ink.light);
@@ -288,11 +393,12 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     lettering.wrap(about, box.width - 40).forEach((line, index) => {
       lettering.write(picture, line, Math.round(middle - lettering.measure(line) / 2), box.y + 38 + index * 12, ink.soft);
     });
-    drawButton(picture, againBox(), texts.playAgain, target?.type === 'again', true);
+    drawButton(picture, panels, lettering, againBox(), texts.playAgain, target?.type === 'again', true);
   }
 
   /** Tells new players what to do next. */
   function findHint(): string | undefined {
+    if (state.phase === 'wave') return hasCast || isAiming || state.enemies.length < 3 ? undefined : texts.spellHint;
     if (held || state.phase !== 'building') return undefined;
     if (state.towers.length === 0 && state.wave === 1) return texts.pickHint;
     if (!hasMerged && findPairs().length > 0) return texts.mergeHint;
@@ -313,6 +419,10 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     },
 
     click(keep) {
+      if (page === 'heroes') {
+        if (heroPage.click(mouse)) begin();
+        return;
+      }
       const target = findTarget();
       switch (target?.type) {
         case 'begin':
@@ -320,7 +430,11 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
         case 'wave':
           return startWave();
         case 'again':
-          return send({ type: 'restart' });
+          return playAgain();
+        case 'spell':
+          return aim();
+        case 'aim':
+          return cast(target.spot);
         case 'card':
           return hold(target.kind);
         case 'merge': {
@@ -352,16 +466,22 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
 
     press(key) {
       if (key === ' ' || key === 'Enter') {
-        if (isTitle) begin();
-        else if (isOver()) send({ type: 'restart' });
+        if (page) begin();
+        else if (isOver()) playAgain();
         else if (state.phase === 'building') startWave();
         return true;
       }
+      if (page === 'heroes') return heroPage.press(key);
       if (key === 'Escape') {
         putAway();
         return true;
       }
-      if (key.toLowerCase() === 'u' && !isTitle && !isOver()) {
+      if (page || isOver()) return false;
+      if (key.toLowerCase() === 'q') {
+        aim();
+        return true;
+      }
+      if (key.toLowerCase() === 'u') {
         const target = findTarget();
         const tower = findSelected() ?? (target?.type === 'tower' ? target.tower : undefined);
         if (!tower) return false;
@@ -371,7 +491,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
         return true;
       }
       const kind = kinds[Number(key) - 1];
-      if (!kind || isTitle || isOver()) return false;
+      if (!kind) return false;
       hold(kind);
       return true;
     },
@@ -394,6 +514,15 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
           status = `${towerTexts[event.tower.kind].name}: ${partTexts[element].name} is level ${level}`;
           return;
         }
+        case 'heroes-chosen': {
+          const { race, heroClass } = heroPage.choice;
+          status = `${raceTexts[race].name} ${classTexts[heroClass].name}. ${texts.pickHint}`;
+          return;
+        }
+        case 'spell-cast':
+          hasCast = true;
+          status = `${classTexts[event.spell.heroClass].spell} cast`;
+          return;
         case 'wave-started':
           status = `Wave ${state.wave} of ${state.waveCount}`;
           return;
@@ -406,7 +535,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
           status = `${texts[event.type].title}. ${texts[event.type].about}`;
           return;
         case 'restarted':
-          status = texts.pickHint;
+          status = texts.heroTitle;
           return;
         default:
       }
@@ -418,11 +547,18 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
       stirs.light = Math.max(0, stirs.light - seconds);
       stirs.motes = state.motes > lastMotes ? 0.12 : Math.max(0, stirs.motes - seconds);
       lastMotes = state.motes;
+      const wait = state.heroes[ME]?.wait ?? 0;
+      stirs.spell = lastWait > 0 && wait <= 0 ? 0.5 : Math.max(0, stirs.spell - seconds);
+      lastWait = wait;
+      // A wave can end while the player is still aiming.
+      if (state.phase !== 'wave') isAiming = false;
+      heroPage.update(seconds);
     },
 
     paintSquares(picture) {
-      if (isTitle) return;
+      if (page) return;
       const target = findTarget();
+      if (target?.type === 'aim') return drawAim(picture, target.spot);
       const shown = findSelected() ?? (target?.type === 'tower' ? target.tower : undefined);
       if (shown && target?.type !== 'merge') {
         const { x, y } = spotOf(shown);
@@ -456,7 +592,8 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     draw(screen) {
       edges = { x: screen.left, y: screen.top, width: screen.width, height: screen.height };
       const target = findTarget();
-      if (isTitle) return drawTitle(screen, target);
+      if (page === 'title') return drawTitle(screen, target);
+      if (page === 'heroes') return heroPage.draw(screen, mouse);
 
       if (held && target?.type === 'square' && !towerOn(target.square)) {
         const { x, y } = places.footOn([target.square.id]);
@@ -468,9 +605,10 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
       drawSigns(screen);
       if (isOver()) return drawEnding(screen, target);
       drawCards(screen, target);
+      drawSpell(screen, target?.type === 'spell');
       if (state.phase === 'building') {
         const box = waveBox();
-        drawButton(screen, box, waveText(), target?.type === 'wave');
+        drawButton(screen, panels, lettering, box, waveText(), target?.type === 'wave');
         panels.put(screen, 'icon-key-space', box.x + box.width - 33, box.y + 5);
       }
 
@@ -479,9 +617,13 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
       if (target?.type === 'card') {
         const box = cardBox(kinds.indexOf(target.kind));
         panels.about(screen, target.kind, box.x + box.width / 2, panel.y - 1, { size: 'card' });
+      } else if (target?.type === 'spell') {
+        const hero = state.heroes[ME];
+        const box = spellBox();
+        if (hero) panels.tell(screen, classTexts[hero.heroClass].spell, classTexts[hero.heroClass].about, box.x + box.width / 2, panel.y - 1);
       } else if (target?.type === 'merge') {
         const { kind, x, y } = target.pair;
-        panels.about(screen, kind, x, y - 38, { price: towerData[kind].cost });
+        panels.about(screen, kind, x, y - 38, { price: simulation.mergeCostOf(kind) });
       } else if (own) {
         panels.upgrades(screen, layoutOf(own), own, tipOf(own).x, {
           hovered: target?.type === 'upgrade' ? target.part : undefined,

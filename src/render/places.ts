@@ -29,6 +29,12 @@ export const ENEMY_FEET = 6;
 /** The middle of an enemy, where attacks hit it. */
 export const ENEMY_CHEST = -6;
 
+/** Where the heroes of the players stand and watch over the Witchlight. */
+export const heroSpots: readonly Spot[] = [
+  { x: 25.2 * TILE, y: 17.1 * TILE },
+  { x: 28.2 * TILE, y: 17.3 * TILE },
+];
+
 export interface TowerPlaces {
   /** Where the foot of a tower goes that stands on these squares. */
   footOn(squares: readonly number[]): Spot;
