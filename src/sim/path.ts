@@ -55,7 +55,14 @@ export function createPath(corners: readonly GroundPoint[]): Path {
     length,
     at(distance) {
       const wanted = Math.min(length, Math.max(0, distance));
-      const piece = pieces.findLast(({ start }) => start <= wanted);
+      // Halves the pieces that are left until only the right one is. Enemies ask for this in every step.
+      let [low, high] = [0, pieces.length - 1];
+      while (low < high) {
+        const middle = Math.ceil((low + high) / 2);
+        if ((pieces[middle]?.start ?? 0) <= wanted) low = middle;
+        else high = middle - 1;
+      }
+      const piece = pieces[low];
       if (!piece) throw new Error('A path needs at least two different corners');
       const { from, dirX, dirZ, start } = piece;
       return { x: from.x + dirX * (wanted - start), z: from.z + dirZ * (wanted - start), dirX, dirZ };
