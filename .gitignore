@@ -3,3 +3,4 @@ out/
 release/
 *.log
 __pycache__/
+tools/pixel/sheet.png
