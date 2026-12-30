@@ -1,0 +1,100 @@
+# Witchlight
+
+A spooky, polished tower defense game with RPG elements. Dark forces attack an
+enchanted glade, the last holding fort in the forest, and humanoid animals
+defend it.
+
+This file is the single source of project rules for every coding agent.
+`CLAUDE.md` only imports it, so edit rules here.
+
+## Status
+
+No game code yet. The commands and folders below are the agreed target, and the
+project setup commit has to make them real. Update this section when it does.
+
+## Fixed requirements
+
+- Installable desktop game with a normal installer. Windows comes first.
+- Tower defense with RPG elements: the player picks a class and a race.
+- Races are humanoid animals (badger, fox, elk, bear, ...). Never humans.
+- Co-op: two players play together, upgrade towers together, and bind towers
+  together into stronger ones. The game is also playable alone.
+- Graphics may be a bit cartoony, but spooky and polished. Nothing cheap.
+
+## Still open
+
+Do not build on these as if they were decided. Ask first.
+
+- Whether the player controls a hero directly (proposed) or only places towers
+  from above.
+- How co-op connects two installed games: a small online server or one player
+  hosting.
+- The concrete list of races, classes, towers and bindings.
+
+## Tech
+
+- TypeScript in strict mode, with Three.js for rendering.
+- Electron for the desktop app. It ships its own Chromium, so the graphics
+  behave the same on every machine.
+- electron-vite for development and builds, electron-builder for the installer.
+- Vitest for tests.
+- npm as the package manager. Commit `package-lock.json`.
+
+## Commands
+
+| Command | What it must do |
+|---|---|
+| `npm install` | Set up a fresh clone, with no manual steps after it |
+| `npm run dev` | Start the game in a desktop window with live reload |
+| `npm run check` | Type-check and run all tests |
+| `npm run build` | Build the app without packaging it |
+| `npm run dist` | Create the Windows installer |
+
+## Structure
+
+| Folder | Contents |
+|---|---|
+| `src/sim/` | Game rules: waves, towers, bindings, damage, levelling |
+| `src/render/` | Three.js scenes, materials, effects, animation |
+| `src/ui/` | Menus and in-game interface |
+| `src/net/` | Co-op connection and syncing |
+| `src/desktop/` | Electron main process and preload |
+| `assets/` | Models, textures, sound |
+
+Rules that keep co-op possible without a rewrite:
+
+- `src/sim/` never imports Three.js, Electron, the DOM or anything from the
+  other folders. It has to run in a plain Node test.
+- The simulation runs in fixed time steps and takes its randomness from a seeded
+  generator. No `Math.random()` or `Date.now()` in `src/sim/`.
+- Players change the game only by sending commands to the simulation, in solo
+  play too. Rendering and UI read its state and never write to it.
+- Races, classes, towers, bindings and enemies are data, not special cases
+  spread through the code.
+
+## Desktop security
+
+- Keep `contextIsolation` and `sandbox` on, and `nodeIntegration` off.
+- The game reaches the system only through a small typed preload API.
+
+## Graphics
+
+- One shared visual style: near-black forest, fog, strong glowing light, clear
+  silhouettes. Do not mix asset packs that look different.
+- Judge visual changes in the running game, not from the code alone.
+- Dispose of Three.js geometries, materials and textures that are no longer
+  used. Use instancing for anything that appears in large numbers.
+- Every outside asset needs a license that allows shipping it in the game and
+  storing it in this repository. Record its source and license in
+  `assets/CREDITS.md` in the same commit.
+
+## Commits
+
+- One logical change per commit, small enough to review.
+- Imperative subject line, at most 72 characters: `Add thorn tower targeting`.
+  Use the body for the reason when it is not obvious.
+- `npm run check` and `npm run build` pass before every commit that touches
+  code. If something is broken or untested, say so instead of committing it as
+  done.
+- Never commit secrets, `node_modules`, build output or installers.
+- Push only when the user asks.
