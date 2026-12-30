@@ -14,15 +14,16 @@ Decided: fox, bear and otter as races, and Witch, Hunter and Druid as classes. A
 other races and classes come later.
 
 Also decided: a square maze, building squares that can be seen, the elements Sun,
-Nature and Moon with all merges of two, and upgrades for every part of a tower.
-Elements and names of larger merges are in `tower-proposal.md`.
+Nature and Moon with all merges of up to four, and upgrades for every part of a tower.
+The other elements and the names of their merges are in `tower-proposal.md`.
 
 ### Built so far
 
 - **Map:** the glade, with a folded path of about 140 squares and 16 corners. It has
   16 plots of four building squares.
-- **Towers:** three to place, and six that grow out of two neighbours in a plot.
-  Players see a plus between towers that can merge.
+- **Towers:** three to place, and 31 that grow out of two, three or four neighbours in
+  a plot. Players see a plus between towers that can merge. A merged tower can take in
+  more neighbours until it fills the plot.
 - **Upgrades:** a click on a tower shows its parts, one for each element in it. Every
   part has levels 1 to 3, for 30 and then 50 motes. Merging keeps them. Gems at the
   foot of a tower show its levels, and its attacks get bigger.
@@ -47,10 +48,41 @@ Elements and names of larger merges are in `tower-proposal.md`.
 | Eclipse | Sun + Moon | A beam that switches between day and night |
 | Nightbloom | Nature + Moon | Its pollen sends enemies to sleep |
 
+| Tower of three | Elements | What it does |
+|---|---|---|
+| Bonfire King | 3 Sun | Throws three comets at once |
+| Briar Beast | 3 Nature | Every third bite holds all enemies in range |
+| Full Moon | 3 Moon | Its blade jumps from enemy to enemy |
+| Twilight Garden | Sun + Nature + Moon | Comets, blades, burning thorns and pollen. Its hits hurt sleepers more |
+| Blazing Burning Bramble | 2 Sun + Nature | Comets over burning thorns |
+| Wild Burning Bramble | Sun + 2 Nature | Burning vines that hold enemies |
+| Blazing Eclipse | 2 Sun + Moon | Two bursting beams of day for every beam of night |
+| Silver Eclipse | Sun + 2 Moon | Two jumping beams of night for every beam of day |
+| Wild Nightbloom | 2 Nature + Moon | Holds the first enemies and sends others to sleep |
+| Silver Nightbloom | Nature + 2 Moon | More pollen, and silver blades |
+
+| Tower of four | Elements | What it does |
+|---|---|---|
+| The Captured Sun | 4 Sun | Everything near it burns. Throws little suns that burst |
+| The Old Forest | 4 Nature | The ground wakes up and holds enemies for long |
+| The Moon Queen | 4 Moon | Her blade jumps through the whole crowd |
+| Grand Blazing Burning Bramble | 3 Sun + Nature | Two comets at once over very hot thorns |
+| Grand Wild Burning Bramble | Sun + 3 Nature | Burning vines that hold for long |
+| Twin Burning Bramble | 2 Sun + 2 Nature | Holds enemies while comets rain on them |
+| Grand Blazing Eclipse | 3 Sun + Moon | Three bursting beams of day for every beam of night |
+| Grand Silver Eclipse | Sun + 3 Moon | Three jumping beams of night for every beam of day |
+| Twin Eclipse | 2 Sun + 2 Moon | Two beams at once |
+| Grand Wild Nightbloom | 3 Nature + Moon | Vines hold some enemies, the rest sleeps |
+| Grand Silver Nightbloom | Nature + 3 Moon | Whole crowds sleep under jumping blades |
+| Twin Nightbloom | 2 Nature + 2 Moon | Holds, sends to sleep and cuts |
+| Blazing Twilight Garden | 2 Sun + Nature + Moon | A Twilight Garden with bursting comets |
+| Wild Twilight Garden | Sun + 2 Nature + Moon | A Twilight Garden with vines that hold |
+| Silver Twilight Garden | Sun + Nature + 2 Moon | A Twilight Garden with jumping blades |
+
 | Part | What a higher level does |
 |---|---|
 | Sun | More damage, and a much hotter fire |
-| Nature | More damage, slower enemies and longer sleep |
+| Nature | More damage, slower enemies, longer holds and longer sleep |
 | Moon | More damage, and it grows faster from wave to wave |
 
 | Hero | What it does |
@@ -67,10 +99,10 @@ Elements and names of larger merges are in `tower-proposal.md`.
 | Hollow | A small lost deer under a big skull mask. Slow and tough |
 | Hound | A ghost puppy with a bone mask. Fast and frail |
 
-The numbers are in `src/sim/data/`. Tests play whole nights with them: single towers
-alone always lose, even fully upgraded and with a hero. Every hero can win, and every
-kind of merge can win with upgrades. On badly chosen squares, upgrades decide whether
-the night is won.
+The numbers are in `src/sim/data/`. Tests play whole nights with them. Even fully
+upgraded and with a hero, single towers alone lose from the middle of the night on, and
+pairs alone lose close to its end. Towers of three mostly win with upgrades and hardly
+without them. Towers of four can win with every hero, also without upgrades.
 
 ## Races
 

@@ -11,7 +11,7 @@ This file is the single source of project rules for every coding agent.
 
 The first map can be played alone: eight waves of two kinds of enemies walk through
 a square maze. The player places Sun, Nature and Moon towers on visible building
-squares, merges neighbours into six more towers and upgrades their parts. Before the
+squares, merges up to four neighbours into 31 more towers and upgrades their parts. Before the
 night, the player picks one of three animals and one of three classes. The hero stands
 in the glade and casts one spell. There are no levels for heroes, other elements,
 sound or co-op yet. `src/net/` does not exist until something needs it.

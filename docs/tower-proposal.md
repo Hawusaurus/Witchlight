@@ -1,11 +1,10 @@
 # Elements, merging and upgrades
 
-Decided and built: building squares, the elements Sun, Nature and Moon, their merges
-of two, and upgrades. Decided, but not built: merges of up to four and the elements Blood,
-Spirit and Void.
+Decided and built: building squares, the elements Sun, Nature and Moon, all their merges
+of up to four, and upgrades. Decided, but not built: the elements Blood, Spirit and Void.
 
 Everything else in here is a proposal: levels of characters, favourite elements, the
-order of building it, and the names and tricks of the other merges.
+order of building it, and the names and tricks of merges with the other elements.
 
 ## Building
 
@@ -30,6 +29,16 @@ parts, plus one trick of its own.
 | Void | Void Cat | Pulls enemies back along the path |
 
 There is no table of which element beats which. Elements are about what they do.
+
+An element that is in a bigger tower more than once adds a trick:
+
+| Element | Trick | Where it is strongest |
+|---|---|---|
+| Sun | Comets and beams of day burst, or several fly at once | Bonfire King, Captured Sun |
+| Nature | Every third strike takes hold of all enemies in range | Briar Beast, Old Forest |
+| Moon | Blades and beams of night jump on to more enemies | Full Moon, Moon Queen |
+
+Towers with all three elements are gardens. Their hits hurt sleeping enemies more.
 
 ## Upgrades
 
@@ -64,14 +73,15 @@ cast.
 ## Order of building it
 
 1. Sun, Nature and Moon, with merges of two: 3 single and 6 merged towers. Done.
-2. Merges of three and four for these elements.
+2. Merges of three and four for these elements: 25 more towers. Done.
 3. Blood, Spirit and Void, one at a time.
 
 ## Names
 
-203 merges are possible: 21 of two, 56 of three and 126 of four. 68 of them get a
-tower drawn from scratch. The other 135 hold one element more than once next to
-others. They use the tower of their mix, with the stronger element grown larger.
+203 merges are possible: 21 of two, 56 of three and 126 of four. 31 of them are in the
+game. The names of mixes that hold one element more than once come from their family:
+a Blazing Eclipse is an Eclipse in which the Sun is stronger. Each of them still gets a
+drawing of its own, with the stronger element grown larger.
 
 ### One element
 
