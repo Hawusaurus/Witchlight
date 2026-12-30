@@ -1,10 +1,15 @@
-import { createGladeView } from './render/glade-view';
 import { createFixedStepper, createSimulation, STEP_SECONDS } from './sim';
+import { showLoading } from './ui/loading';
+
+const nextFrame = (): Promise<number> => new Promise((resolve) => requestAnimationFrame(resolve));
 
 async function start(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>('#game');
   if (!canvas) throw new Error('The page has no #game canvas');
 
+  const loading = showLoading();
+  // Three.js is large, so the loading screen comes up before it is read.
+  const { createGladeView } = await import('./render/glade-view');
   const simulation = createSimulation(Date.now());
   const stepper = createFixedStepper(STEP_SECONDS, () => simulation.step());
   const view = await createGladeView(canvas);
@@ -17,6 +22,10 @@ async function start(): Promise<void> {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+
+  // The first pictures take the longest, because the shaders are built for them.
+  for (let count = 0; count < 3; count += 1) await nextFrame();
+  await loading.finish();
 }
 
 start().catch((error: unknown) => {
