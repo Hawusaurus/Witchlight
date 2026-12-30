@@ -33,8 +33,13 @@ The other elements and the names of their merges are in `tower-proposal.md`.
   night is lost.
 - **Motes of light:** the currency. Fallen enemies and survived waves give motes, and
   placing, merging and upgrading towers costs them.
-- **Night:** eight waves. Players start each one themselves and can build at any time.
-  It gets darker from wave to wave, and the lamps begin to matter.
+- **Nights:** five, each harder than the one before, with eight to ten waves. Players
+  start each wave themselves and can build at any time. It gets darker from wave to
+  wave, and the lamps begin to matter.
+- **Levels:** every pair of an animal and a class is a hero with its own row of nights.
+  For each night it wins for the first time, it reaches a new level and the player picks
+  one of five skills. Nights that are won can be played again. All of it is saved on the
+  PC.
 
 | Tower | Elements | What it does |
 |---|---|---|
@@ -94,6 +99,22 @@ The other elements and the names of their merges are in `tower-proposal.md`.
 | Hunter | Mark: all towers aim at one enemy and hurt it more. The mark jumps on when it falls |
 | Druid | Roots: hold everything in a circle on the path |
 
+| Night | What comes |
+|---|---|
+| The first night | Eight waves, a bit of everything |
+| Hound night | Eight waves, mostly fast hounds |
+| The long march | Nine waves, mostly slow and tough hollows |
+| The wild hunt | Nine waves, both kinds close together |
+| The longest night | Ten waves, the strongest of all |
+
+| Skill, up to rank 3 | What every rank does |
+|---|---|
+| Darker hex, Sharp eyes, Deep roots | The spell of the class hurts more or holds for longer |
+| Quick paws | The spell is ready again 15 % sooner |
+| Better toy, Big heart, Firm grip | The bonus of the animal gets bigger |
+| Full pockets | The night starts with 40 more motes |
+| Good tools | Upgrades cost 15 % less |
+
 | Enemy | What it is |
 |---|---|
 | Hollow | A small lost deer under a big skull mask. Slow and tough |
@@ -102,7 +123,9 @@ The other elements and the names of their merges are in `tower-proposal.md`.
 The numbers are in `src/sim/data/`. Tests play whole nights with them. Even fully
 upgraded and with a hero, single towers alone lose from the middle of the night on, and
 pairs alone lose close to its end. Towers of three mostly win with upgrades and hardly
-without them. Towers of four can win with every hero, also without upgrades.
+without them. Towers of four can win with every hero, also without upgrades. That is
+the first night. The later ones need towers of four, and the last ones also good squares
+and what the hero has learned.
 
 ## Races
 

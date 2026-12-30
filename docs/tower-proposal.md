@@ -3,7 +3,7 @@
 Decided and built: building squares, the elements Sun, Nature and Moon, all their merges
 of up to four, and upgrades. Decided, but not built: the elements Blood, Spirit and Void.
 
-Everything else in here is a proposal: levels of characters, favourite elements, the
+Everything else in here is a proposal: favourite elements, the recipe book, the
 order of building it, and the names and tricks of merges with the other elements.
 
 ## Building
@@ -54,8 +54,9 @@ Proposed: in co-op, each player upgrades the parts they built.
 
 ## Class, animal and levels
 
-Built: picking an animal and a class, one spell for every class, and the bonuses of
-fox, bear and otter (see `design.md`). Everything else in this chapter is a proposal.
+Built: picking an animal and a class, one spell for every class, the bonuses of fox,
+bear and otter, and levels with a skill to pick after every night (see `design.md`).
+Everything else in this chapter is a proposal.
 
 Levels work between nights. During a night the players only build, merge, upgrade and
 cast.
@@ -66,8 +67,6 @@ cast.
 | Witch | Blood and Void | These cost less and can reach level 4 |
 | Hunter | Sun and Spirit | These cost less and can reach level 4 |
 
-- After a night, characters gain experience and choose what to learn: a stronger
-  spell, a cheaper element, or merges of three and later of four.
 - A recipe book collects every merge the player has made. It starts empty.
 
 ## Order of building it

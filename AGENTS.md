@@ -9,12 +9,12 @@ This file is the single source of project rules for every coding agent.
 
 ## Status
 
-The first map can be played alone: eight waves of two kinds of enemies walk through
-a square maze. The player places Sun, Nature and Moon towers on visible building
+The first map can be played alone: five nights, each harder than the one before, with
+eight to ten waves of two kinds of enemies that walk through a square maze. The player places Sun, Nature and Moon towers on visible building
 squares, merges up to four neighbours into 31 more towers and upgrades their parts. Before the
 night, the player picks one of three animals and one of three classes. The hero stands
-in the glade and casts one spell. There are no levels for heroes, other elements,
-sound or co-op yet. `src/net/` does not exist until something needs it.
+in the glade and casts one spell. It reaches a new level with every night it wins, and the
+player picks what it learns. There are no other elements, sound or co-op yet. `src/net/` does not exist until something needs it.
 
 ## Fixed requirements
 
@@ -41,8 +41,7 @@ Do not build on these as if they were decided. Ask first.
 - How co-op connects two installed games: a small online server or one player
   hosting.
 - Everything `docs/design.md` marks as suggested or proposed.
-- How characters get stronger, and which elements a class is best at.
-  `docs/tower-proposal.md` has a proposal.
+- Which elements a class is best at. `docs/tower-proposal.md` has a proposal.
 
 ## Tech
 
