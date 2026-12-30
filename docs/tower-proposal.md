@@ -4,7 +4,7 @@ Decided and built: building squares, the elements Sun, Nature and Moon, their me
 of two, and upgrades. Decided, but not built: merges of up to four and the elements Blood,
 Spirit and Void.
 
-Everything else in here is a proposal: classes and animals, levels of characters, the
+Everything else in here is a proposal: levels of characters, favourite elements, the
 order of building it, and the names and tricks of the other merges.
 
 ## Building
@@ -45,19 +45,17 @@ Proposed: in co-op, each player upgrades the parts they built.
 
 ## Class, animal and levels
 
-These work between nights. During a night the players only build, merge and upgrade.
+Built: picking an animal and a class, one spell for every class, and the bonuses of
+fox, bear and otter (see `design.md`). Everything else in this chapter is a proposal.
+
+Levels work between nights. During a night the players only build, merge, upgrade and
+cast.
 
 | Class | Favourite elements | In a match |
 |---|---|---|
 | Druid | Nature and Moon | These cost less and can reach level 4 |
 | Witch | Blood and Void | These cost less and can reach level 4 |
 | Hunter | Sun and Spirit | These cost less and can reach level 4 |
-
-| Animal | Bonus |
-|---|---|
-| Fox | Places a decoy that stalls enemies |
-| Bear | The glade survives more hits |
-| Otter | Merging costs less, because otters hold hands |
 
 - After a night, characters gain experience and choose what to learn: a stronger
   spell, a cheaper element, or merges of three and later of four.

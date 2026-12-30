@@ -3,10 +3,10 @@
 What is in the game. Project rules live in `AGENTS.md`.
 
 A character is one race plus one class. The race gives a lasting bonus. The class
-gives spells and changes the towers its player helps to merge.
+gives a spell. The character stands in the glade and casts where the player clicks.
 
-All bonuses, spells and effects on a merge below are proposals and can still change.
-Spells also depend on how the character appears in a match, which is still open.
+Fox, bear, otter, Witch, Hunter and Druid are built. The bonuses and spells of all
+others, and every effect on a merge, are proposals and can still change.
 
 ## First version
 
@@ -26,6 +26,8 @@ Elements and names of larger merges are in `tower-proposal.md`.
 - **Upgrades:** a click on a tower shows its parts, one for each element in it. Every
   part has levels 1 to 3, for 30 and then 50 motes. Merging keeps them. Gems at the
   foot of a tower show its levels, and its attacks get bigger.
+- **Heroes:** before the night, the player picks an animal and a class. The spell is
+  free, needs some seconds until it is ready again, and works only during a wave.
 - **Witchlight:** it has 20 light. Every enemy that reaches it puts out 1. At 0 the
   night is lost.
 - **Motes of light:** the currency. Fallen enemies and survived waves give motes, and
@@ -51,14 +53,24 @@ Elements and names of larger merges are in `tower-proposal.md`.
 | Nature | More damage, slower enemies and longer sleep |
 | Moon | More damage, and it grows faster from wave to wave |
 
+| Hero | What it does |
+|---|---|
+| Fox | Leaves a toy where its spell lands. Every enemy stops once to play with it |
+| Bear | The Witchlight has 26 light instead of 20 |
+| Otter | Merging costs 30 % less |
+| Witch | Hex: a circle on the path. Enemies in it take much more damage |
+| Hunter | Mark: all towers aim at one enemy and hurt it more. The mark jumps on when it falls |
+| Druid | Roots: hold everything in a circle on the path |
+
 | Enemy | What it is |
 |---|---|
 | Hollow | A small lost deer under a big skull mask. Slow and tough |
 | Hound | A ghost puppy with a bone mask. Fast and frail |
 
 The numbers are in `src/sim/data/`. Tests play whole nights with them: single towers
-alone always lose, even fully upgraded. Every kind of merge can win with upgrades. On
-badly chosen squares, upgrades decide whether the night is won.
+alone always lose, even fully upgraded and with a hero. Every hero can win, and every
+kind of merge can win with upgrades. On badly chosen squares, upgrades decide whether
+the night is won.
 
 ## Races
 
@@ -68,9 +80,9 @@ Suggested: owl, hedgehog, toad, raven.
 | Race | Bonus | Body |
 |---|---|---|
 | Badger | Can build on rough ground where others can't | Shared |
-| Fox | Places a decoy that stalls enemies | Shared |
+| Fox | Leaves a toy that stalls enemies where its spell lands | Shared |
 | Elk | The Witchlight reaches further, giving more building space | Shared |
-| Bear | The glade survives more hits | Shared |
+| Bear | The Witchlight has more light | Shared |
 | Otter | Merging costs less, because otters hold hands | Shared |
 | Mouse | Finds extra building materials after every wave | Shared |
 | Hedgehog | Enemies that reach the glade get hurt | Shared |

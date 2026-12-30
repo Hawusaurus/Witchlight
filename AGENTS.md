@@ -11,16 +11,18 @@ This file is the single source of project rules for every coding agent.
 
 The first map can be played alone: eight waves of two kinds of enemies walk through
 a square maze. The player places Sun, Nature and Moon towers on visible building
-squares, merges neighbours into six more towers and upgrades their parts. Three
-heroes stand in the glade, but they do nothing yet. There are no classes, other
-elements, sound or co-op yet. `src/net/` does not exist until something needs it.
+squares, merges neighbours into six more towers and upgrades their parts. Before the
+night, the player picks one of three animals and one of three classes. The hero stands
+in the glade and casts one spell. There are no levels for heroes, other elements,
+sound or co-op yet. `src/net/` does not exist until something needs it.
 
 ## Fixed requirements
 
 - Installable desktop game with a normal installer. Windows comes first.
 - Classic tower defense seen from above: enemies follow paths and players place
   towers. Players do not walk a character around the map.
-- RPG elements: the player picks a class and a race.
+- RPG elements: the player picks a class and a race. The character stands in the glade
+  and casts its spell where the player clicks.
 - Races are humanoid animals, never humans. Races and classes are listed in
   `docs/design.md`.
 - Co-op: two players play together, upgrade towers together, and merge towers
@@ -36,13 +38,11 @@ elements, sound or co-op yet. `src/net/` does not exist until something needs it
 
 Do not build on these as if they were decided. Ask first.
 
-- How the player's character appears in a match. Proposed: it stands in the glade
-  and casts class spells where the player clicks.
 - How co-op connects two installed games: a small online server or one player
   hosting.
 - Everything `docs/design.md` marks as suggested or proposed.
-- How classes and the levels of characters work. `docs/tower-proposal.md` has a
-  proposal.
+- How characters get stronger, and which elements a class is best at.
+  `docs/tower-proposal.md` has a proposal.
 
 ## Tech
 
