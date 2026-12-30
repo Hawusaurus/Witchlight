@@ -1,7 +1,7 @@
 import { type GameEvent, gladeMap, type SimulationState, type Tower } from '../sim';
 import { createAfflictions } from './effects/afflictions';
 import { shootBeam } from './effects/beams';
-import { mergeTowers, placeTower } from './effects/building';
+import { mergeTowers, placeTower, shimmer, upgradePart } from './effects/building';
 import { createFlights } from './effects/flights';
 import { type HitSpot, moonHit, sunHit } from './effects/hits';
 import { breatheOut, celebrate, dissolve, goOut, gust, hurtLight } from './effects/moments';
@@ -11,6 +11,7 @@ import { createStage } from './effects/stage';
 import { createStrikes } from './effects/strikes';
 import type { Picture } from './picture';
 import { ENEMY_CHEST, ENEMY_FEET, spotOf, type Thing, TILE, type TowerPlaces } from './places';
+import { powerOf } from './power';
 import type { Sprites } from './sprites';
 
 /** Everything that flies, burns, bursts or shines for a moment. */
@@ -42,21 +43,20 @@ export function createEffects(sprites: Sprites, places: TowerPlaces): Effects {
   const strikes = createStrikes(stage, places);
   const motes = createMotes(stage, flame);
   const afflictions = createAfflictions(stage);
-  /** Which tower a beam comes from, until it lands. */
-  const beamTowers = new Map<number, Tower>();
+  /** Which tower a shot comes from, until it lands. */
+  const origins = new Map<number, Tower>();
   /** From 0 to 1 during the night. Moonlight gets stronger with it. */
   let night = 0;
 
   function land({ shot, enemies }: Extract<GameEvent, { type: 'shot-landed' }>): void {
     const { x, y } = spotOf(shot);
     const spot: HitSpot = { chest: { x, y: y + ENEMY_CHEST }, feet: { x, y: y + ENEMY_FEET } };
-    if (shot.kind === 'crescent' || shot.kind === 'half-moon') moonHit(stage, shot.kind, spot, night);
-    else if (shot.kind !== 'eclipse') sunHit(stage, shot.kind, spot);
-    else {
-      const tower = beamTowers.get(shot.id);
-      beamTowers.delete(shot.id);
-      if (tower) shootBeam(stage, places, tower, shot, enemies[0]);
-    }
+    const tower = origins.get(shot.id);
+    origins.delete(shot.id);
+    if (!tower) return;
+    if (shot.kind === 'eclipse') shootBeam(stage, places, tower, shot, enemies[0]);
+    else if (shot.kind === 'crescent' || shot.kind === 'half-moon') moonHit(stage, shot.kind, spot, night + powerOf(tower));
+    else sunHit(stage, shot.kind, spot, powerOf(tower));
   }
 
   return {
@@ -68,8 +68,10 @@ export function createEffects(sprites: Sprites, places: TowerPlaces): Effects {
         case 'towers-merged':
           return mergeTowers(stage, places, sprites, event.parts, event.tower);
         case 'tower-fired':
-          if (event.shot.kind === 'eclipse') beamTowers.set(event.shot.id, event.tower);
+          origins.set(event.shot.id, event.tower);
           return;
+        case 'part-upgraded':
+          return upgradePart(stage, places, event.tower, event.part);
         case 'shot-landed':
           return land(event);
         case 'tower-struck':
@@ -94,7 +96,7 @@ export function createEffects(sprites: Sprites, places: TowerPlaces): Effects {
           flights.clear();
           return goOut(stage, sprites, flame, altar);
         case 'restarted':
-          for (const part of [stage, flights, strikes, motes, afflictions, beamTowers]) part.clear();
+          for (const part of [stage, flights, strikes, motes, afflictions, origins]) part.clear();
           return;
       }
     },
@@ -105,6 +107,7 @@ export function createEffects(sprites: Sprites, places: TowerPlaces): Effects {
       strikes.update(seconds);
       motes.update(seconds);
       afflictions.update(seconds, state, alpha);
+      if (state.light > 0) for (const tower of state.towers) shimmer(stage, places, tower, seconds);
     },
     drawBelow(picture) {
       stage.draw('below', picture);

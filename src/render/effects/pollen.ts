@@ -1,6 +1,7 @@
 import type { Enemy, Tower } from '../../sim';
 import { glowCode, lighter } from '../palette';
 import { ENEMY_CHEST, ENEMY_FEET, type Spot, type TowerPlaces } from '../places';
+import { powerOf } from '../power';
 import { heartOf } from '../sprites';
 import { flash } from './hits';
 import { clamp, createBlobs, easeOut, type Layers, TURN } from './shapes';
@@ -23,7 +24,7 @@ export function bloom(stage: Stage, places: TowerPlaces, tower: Tower, enemies: 
   flash(stage, from, 20, 8, BURST, 0.2);
   stage.spray({ ...from, y: foot.y, height: foot.y - from.y }, {
     kind: 'plumStar',
-    count: 14,
+    count: 14 + Math.round(powerOf(tower) * 8),
     speed: [100, 120],
     rise: [0, 40],
     life: [0.6, 1.1],

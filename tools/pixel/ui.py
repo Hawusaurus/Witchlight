@@ -369,6 +369,31 @@ KTUUUUUTTSK
 ''',
 }
 
+# The levels of a part: a gem in the upgrade window, and a small pip at the foot of the tower.
+GEM = """
+...1...
+..121..
+.12341.
+1234351
+.13351.
+..151..
+...1...
+"""
+PIP = """
+.000.
+02330
+02350
+03550
+.000.
+"""
+GEM_COLOURS = {  # edge, light, shine, body, shade
+    'sun': [('fox', 1), ('gold', 2), ('gold', 3), ('gold', 1), ('fox', 3)],
+    'nature': [('leaf', 0), ('leaf', 4), ('grass', 5), ('leaf', 3), ('leaf', 2)],
+    'moon': [('blue', 0), ('blue', 3), ('gold', 3), ('blue', 2), ('blue', 1)],
+    'empty': [('wood', 2), ('wood', 3), ('wood', 3), ('wood', 3), ('wood', 3)],
+}
+
+
 PLUS = ['''
 .............
 .............
@@ -449,6 +474,12 @@ wwkkk
 wwk..
 wwk..
 '''
+
+
+def gem(shape, name):
+    """A gem in the colours of an element."""
+    edge, light, shine, body, shade = GEM_COLOURS[name]
+    return drawing(shape, {'0': ('line', 0), '1': edge, '2': light, '4': shine, '3': body, '5': shade})
 
 
 def lettering(strips, w, h):
@@ -709,6 +740,8 @@ def sprites():
         'card-selected': flat(card(('fox', 1), ('wood', 5), 2)),
         'card-disabled': flat(card(('wood', 2), ('bone', 0))),
         **{name: flat(drawing(text)) for name, text in ICONS.items()},
+        **{f'gem-{name}': flat(gem(GEM, name)) for name in GEM_COLOURS},
+        **{f'pip-{name}': flat(gem(PIP, name)) for name in GEM_COLOURS if name != 'empty'},
         'icon-merge': merge(),
         'cursor': Sprite([drawing(CURSOR)], (3, 0)),
         'cursor-grab': Sprite([drawing(GRAB)], (3, 0)),

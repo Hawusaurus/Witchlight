@@ -205,38 +205,39 @@ const sunHits: Partial<Record<TowerKind, SunHit>> = {
   'midsummer-lamp': { flash: 26, rays: 12, fire: 17, fireLife: 0.42, sparks: 16, embers: 12, light: 42 },
 };
 
-/** Light turns into fire where it hits. */
-export function sunHit(stage: Stage, kind: TowerKind, { chest, feet }: HitSpot): void {
+/** Light turns into fire where it hits. `power` comes from upgrades. */
+export function sunHit(stage: Stage, kind: TowerKind, { chest, feet }: HitSpot, power: number): void {
   const hit = sunHits[kind];
   if (!hit) return;
   const isBig = kind === 'midsummer-lamp';
-  groundLight(stage, feet, hit.light, hit.fireLife + 0.1);
-  fireball(stage, chest, hit.fire, hit.fireLife);
-  flash(stage, chest, hit.flash, hit.rays, SUN, isBig ? 0.2 : 0.16);
+  const size = 1 + power * 0.4;
+  groundLight(stage, feet, hit.light * size, hit.fireLife + 0.1);
+  fireball(stage, chest, hit.fire * size, hit.fireLife);
+  flash(stage, chest, hit.flash * size, hit.rays, SUN, isBig ? 0.2 : 0.16);
   const height = feet.y - chest.y;
   stage.spray({ ...feet, height }, {
     kind: 'spark',
-    count: hit.sparks,
+    count: Math.round(hit.sparks * (1 + power)),
     speed: [40, isBig ? 130 : 90],
     rise: [50, 140],
     life: [0.4, 0.75],
   });
   stage.spray({ ...feet, height }, {
     kind: 'ember',
-    count: hit.embers,
+    count: Math.round(hit.embers * (1 + power)),
     speed: [15, isBig ? 80 : 40],
     rise: [20, 70],
     life: [0.5, 1.1],
     spread: 4,
   });
   if (!isBig) return;
-  shockRing(stage, feet, 33, 6, [SUN[0], SUN[1]], 0.36, 0.03);
-  sunRays(stage, chest, 12, 40, 0.3);
-  scorch(stage, feet, 20, 1.5);
+  shockRing(stage, feet, 33 * size, 6, [SUN[0], SUN[1]], 0.36, 0.03);
+  sunRays(stage, chest, 12, 40 * size, 0.3);
+  scorch(stage, feet, 20 * size, 1.5);
   stage.shake(1.6, 'tower');
 }
 
-/** Moonlight cuts. `strength` grows from 0 to 1 during the night. */
+/** Moonlight cuts. `strength` grows from 0 to 1 during the night, and by up to 1 more with upgrades. */
 export function moonHit(stage: Stage, kind: TowerKind, { chest, feet }: HitSpot, strength: number): void {
   const isBig = kind === 'half-moon';
   const size = 1 + strength * 0.3;

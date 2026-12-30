@@ -8,6 +8,7 @@ import { createLettering } from './lettering';
 
 const sprites = readSprites();
 const squares = listSquares(gladeMap);
+const places = createTowerPlaces(gladeMap);
 
 describe('createHud', () => {
   let simulation: Simulation;
@@ -29,7 +30,7 @@ describe('createHud', () => {
 
   beforeEach(() => {
     simulation = createSimulation(1, { motes: 1000, onEvent: (event) => hud?.handle(event) });
-    hud = createHud(simulation, sprites, createTowerPlaces(gladeMap));
+    hud = createHud(simulation, sprites, places);
     step();
     hud.press(' ');
     step();
@@ -76,9 +77,67 @@ describe('createHud', () => {
     expect(hud.status).toContain('Eclipse');
   });
 
+  describe('the window for upgrades', () => {
+    const levels = () => simulation.state.towers.map(({ parts }) => parts.map(({ level }) => level));
+    /** The spot in the middle of the tower on this square. */
+    const middleOf = (id: number) => {
+      const tower = simulation.state.towers.find(({ squares: own }) => own.includes(id));
+      const { x, y } = tower ? places.footOf(tower) : { x: 0, y: 0 };
+      return { x, y: y - 10, top: y - (tower ? sprites[tower.kind].height : 0) + 6 };
+    };
+    const buildEclipse = (): void => {
+      hud.press('1');
+      clickSquare(18);
+      hud.press('3');
+      clickSquare(19);
+      const [a, b] = simulation.state.towers.map(({ id }) => id);
+      simulation.send({ type: 'merge-towers', towers: [a ?? 0, b ?? 0] });
+      step();
+    };
+
+    it('opens with a click on a tower and upgrades the part of the row', () => {
+      buildEclipse();
+      const { x, y, top } = middleOf(18);
+      clickAt(x, y);
+      expect(levels()).toEqual([[1, 1]]);
+      // The rows are right above the tip of the window, the last one lowest.
+      clickAt(x, top - 22);
+      expect(levels()).toEqual([[1, 2]]);
+      clickAt(x, top - 43);
+      expect(levels()).toEqual([[2, 2]]);
+      expect(hud.status).toBe('Eclipse: Sun is level 2');
+    });
+
+    it('closes with a click next to it, with Escape, and with a second click on the tower', () => {
+      buildEclipse();
+      const { x, y, top } = middleOf(18);
+      const closers = [() => clickAt(620, 200), () => void hud.press('Escape'), () => clickAt(x, y), () => hud.cancel()];
+      for (const close of closers) {
+        clickAt(x, y);
+        close();
+        clickAt(x, top - 22);
+        expect(levels()).toEqual([[1, 1]]);
+        hud.press('Escape');
+      }
+    });
+
+    it('takes the part with the lowest level with a key, also without the window', () => {
+      buildEclipse();
+      const { x, y } = middleOf(18);
+      hud.point({ x, y });
+      for (const expected of [[2, 1], [2, 2], [3, 2], [3, 3], [3, 3]]) {
+        expect(hud.press('u')).toBe(true);
+        step();
+        expect(levels()).toEqual([expected]);
+      }
+      hud.point({ x: 620, y: 200 });
+      expect(hud.press('u')).toBe(false);
+    });
+  });
+
   it('does not take a tower the players cannot pay for', () => {
     simulation = createSimulation(1, { motes: towers.thorn.cost });
-    hud = createHud(simulation, sprites, createTowerPlaces(gladeMap));
+    hud = createHud(simulation, sprites, places);
     hud.press(' ');
     hud.press('1');
     expect(hud.isHolding).toBe(false);

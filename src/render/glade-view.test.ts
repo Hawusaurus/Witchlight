@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import data from '../../assets/sprites/sprites.json';
-import { createSimulation, findMerge, type GameEvent, type TowerKind, towerKinds, towers } from '../sim';
+import { createSimulation, findMerge, type GameEvent, HIGHEST_LEVEL, type TowerKind, towerKinds, towers } from '../sim';
 import { createGladeView } from './glade-view';
 import { colorCode, glowCode, type Ramp } from './palette';
 import { createPicture } from './picture';
@@ -51,6 +51,14 @@ describe('createGladeView', () => {
     step();
     expect(new Set(state.towers.map(({ kind }) => kind))).toEqual(new Set([...singles, ...pairs.map(([a, b]) => findMerge(a, b))]));
 
+    for (const { id, parts } of state.towers) {
+      parts.forEach((_, part) => {
+        for (let level = 1; level < HIGHEST_LEVEL; level += 1) simulation.send({ type: 'upgrade-part', tower: id, part });
+      });
+    }
+    step();
+    expect(state.towers.flatMap(({ parts }) => parts.map(({ level }) => level)).every((level) => level === HIGHEST_LEVEL)).toBe(true);
+
     for (let count = 0; count < 6000 && state.phase !== 'lost'; count += 1) {
       if (state.phase === 'building') simulation.send({ type: 'start-wave' });
       step();
@@ -62,6 +70,7 @@ describe('createGladeView', () => {
     const all: readonly GameEvent['type'][] = [
       'tower-placed',
       'towers-merged',
+      'part-upgraded',
       'tower-fired',
       'shot-landed',
       'tower-struck',

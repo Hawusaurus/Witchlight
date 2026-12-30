@@ -3,6 +3,7 @@ import {
   type GameEvent,
   gladeMap,
   GROWTH_SECONDS,
+  type Part,
   type SimulationState,
   type Tower,
   type TowerKind,
@@ -13,6 +14,7 @@ import { createGround, paintShadow } from './ground';
 import { colorCode, glowing, lighter, type Mood, mixMoods, moods, onlyColor } from './palette';
 import type { Picture } from './picture';
 import { createTowerPlaces, ENEMY_FEET, type Spot, spotBetween, spotOf, type Thing, TILE, type TowerPlaces } from './places';
+import { powerOf } from './power';
 import { createScenery } from './scenery';
 import type { SpriteName, Sprites } from './sprites';
 
@@ -53,6 +55,11 @@ const HALOS: Readonly<Record<TowerKind, number>> = {
   eclipse: 34,
   nightbloom: 28,
 };
+
+/** Pixels from one gem to the next. Their edges overlap. */
+const GEM_STEP = 4;
+/** Share of its growth that a tower repeats when a part gets better, so that it jumps a little. */
+const JUMP = 0.35;
 
 /** Someone is at home in the cottage. */
 const WINDOW: Spot = { x: 15 * TILE + 11, y: 8.4 * TILE - 15 };
@@ -113,7 +120,24 @@ export function createGladeView(sprites: Sprites): GladeView {
     const sprite = running?.sprite ?? tower.kind;
     const frame = running ? running.time / ATTACK_PACE : time * 5 + tower.id * 1.7;
     picture.stamp(sprites[sprite], frame, x, y, grown < 1 ? { stretch: [2 - Math.min(1.6, tall), tall] } : {});
+    drawLevels(picture, tower, { x, y });
   }
+
+  /** Gems at the foot of a tower show the levels of its parts, as soon as one of them is upgraded. */
+  function drawLevels(picture: Picture, { parts }: Tower, { x, y }: Spot): void {
+    if (parts.every(({ level }) => level === 1)) return;
+    const widthOf = ({ level }: Part): number => level * GEM_STEP + 1;
+    let left = Math.round(x - (parts.reduce((sum, part) => sum + widthOf(part), 0) + parts.length - 1) / 2);
+    for (const part of parts) {
+      for (let gem = 0; gem < part.level; gem += 1) {
+        picture.stamp(sprites[`pip-${part.element}`], 0, left + gem * GEM_STEP, y - 1, { recolor: glowing });
+      }
+      left += widthOf(part) + 1;
+    }
+  }
+
+  /** The radius of its light on the ground. It grows with upgrades. */
+  const haloOf = (tower: Tower): number => HALOS[tower.kind] * (1 + 0.2 * powerOf(tower));
 
   function drawEnemy(picture: Picture, enemy: Enemy, { x, y }: Spot): void {
     const { kind, dirX, dirZ, sleeping, distance, health, fullHealth } = enemy;
@@ -150,6 +174,10 @@ export function createGladeView(sprites: Sprites): GladeView {
         case 'towers-merged':
           ages.set(event.tower.id, -PULL);
           cast = 0.9;
+          return;
+        case 'part-upgraded':
+          // Not while its parts are still being pulled together.
+          if ((ages.get(event.tower.id) ?? 0) >= 0) ages.set(event.tower.id, JUMP * GROWTH_SECONDS);
           return;
         case 'tower-fired':
           return attack(event.tower, event.shot.turn);
@@ -212,7 +240,7 @@ export function createGladeView(sprites: Sprites): GladeView {
       paintShadow(picture, altar.x, altar.y, 30);
       for (const tower of lamps) {
         const { x, y } = places.footOf(tower);
-        const radius = HALOS[tower.kind];
+        const radius = haloOf(tower);
         picture.glow(x, y - 2, radius, radius * 0.72, lighter);
       }
       if (isLit) picture.glow(altar.x, altar.y - 4, halo, halo * 0.72, lighter);
@@ -242,7 +270,7 @@ export function createGladeView(sprites: Sprites): GladeView {
       // Close to a light, everything keeps the colours of the day.
       for (const tower of lamps) {
         const { x, y } = places.footOf(tower);
-        const radius = HALOS[tower.kind];
+        const radius = haloOf(tower);
         picture.glow(x, y - 8, radius * 1.15, radius, glowing);
       }
       if (isLit) {

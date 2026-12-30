@@ -1,4 +1,4 @@
-import { type Element, type Tower, towers } from '../../sim';
+import { type Element, HIGHEST_LEVEL, type Part, type Tower, towers } from '../../sim';
 import { colorCode, glowCode, glowing, onlyColor } from '../palette';
 import type { Spot, TowerPlaces } from '../places';
 import type { Sprites } from '../sprites';
@@ -99,6 +99,39 @@ export function mergeTowers(
   stage.later(PULL - 0.02, () => reward(stage, foot, middle, looks));
 }
 
+/** A part gets its next level: light in its colour runs up the tower. The last level shines the most. */
+export function upgradePart(stage: Stage, places: TowerPlaces, tower: Tower, { element, level }: Part): void {
+  const foot = places.footOf(tower);
+  const { tones, star, bit } = elements[element];
+  const share = (level - 1) / (HIGHEST_LEVEL - 1);
+  groundLight(stage, foot, 26 + share * 14, 0.5);
+  lightPillar(stage, foot, tones, tones, 7 + share * 6);
+  shockRing(stage, foot, 24 + share * 14, 4 + share * 2, [tones[0], tones[1]], 0.45);
+  shockRing(stage, foot, 18 + share * 12, 3, [tones[1], tones[2]], 0.45, 0.12);
+  if (level === HIGHEST_LEVEL) flash(stage, { x: foot.x, y: foot.y - 18 }, 26, 8, tones, 0.26);
+  const spot = { ...foot, height: 14 };
+  const count = Math.round(6 + share * 8);
+  stage.spray(spot, { kind: star, count, speed: [50, 110], rise: [40, 110], life: [0.5, 1], spread: 8 });
+  stage.spray(spot, { kind: bit, count, speed: [30, 80], rise: [90, 150], life: [0.6, 1.1], spread: 10 });
+  if (level === HIGHEST_LEVEL) stage.shake(1.4, 'moment');
+}
+
+/** Parts at the highest level lose a star of their element now and then. */
+export function shimmer(stage: Stage, places: TowerPlaces, tower: Tower, seconds: number): void {
+  for (const { element, level } of tower.parts) {
+    if (level < HIGHEST_LEVEL || stage.often(2, seconds) === 0) continue;
+    const { x, y } = places.footOf(tower);
+    const wide = 5 + tower.squares.length * 5;
+    stage.throwOne(elements[element].star, {
+      x: x + stage.between(-wide, wide),
+      y: y + 2,
+      height: stage.between(4, 14 + tower.squares.length * 10),
+      rise: 22,
+      life: stage.between(0.5, 0.9),
+    });
+  }
+}
+
 /** The flash of a merge, with rings and stars in the colours of both elements. */
 function reward(stage: Stage, foot: Spot, middle: Spot, looks: readonly ElementLook[]): void {
   const [first, second = first] = looks;
@@ -148,12 +181,18 @@ function reward(stage: Stage, foot: Spot, middle: Spot, looks: readonly ElementL
 }
 
 /** Light that stands on the ground and gets thinner. */
-function lightPillar(stage: Stage, { x, y }: Spot, [edge, body]: ElementLook['tones'], [, other]: ElementLook['tones']): void {
+function lightPillar(
+  stage: Stage,
+  { x, y }: Spot,
+  [edge, body]: ElementLook['tones'],
+  [, other]: ElementLook['tones'],
+  width = 15,
+): void {
   stage.play({
     layer: 'above',
     life: 0.34,
     draw(picture, t) {
-      const half = 15 * (1 - t) ** 1.5;
+      const half = width * (1 - t) ** 1.5;
       const tall = 74 * easeOut(clamp(t * 3));
       for (const [share, paint] of [[1, edge], [0.86, body], [0.55, other], [0.3, glowCode('gold', 3)]] as const) {
         const wide = Math.max(0, half * share);

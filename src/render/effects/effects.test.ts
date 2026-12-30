@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSimulation, findMerge, gladeMap, STEP_SECONDS, type TowerKind, towerKinds, towers } from '../../sim';
+import { createSimulation, findMerge, gladeMap, HIGHEST_LEVEL, STEP_SECONDS, type TowerKind, towerKinds, towers } from '../../sim';
 import { createEffects } from '../effects';
 import { EMPTY } from '../palette';
 import { createPicture } from '../picture';
@@ -54,6 +54,12 @@ function play(seconds: number, look: (effects: ReturnType<typeof createEffects>,
   run(0.2);
   const on = (square: number): number => state.towers.find(({ squares }) => squares.includes(square))?.id ?? 0;
   pairs.forEach((_, index) => simulation.send({ type: 'merge-towers', towers: [on(12 + index * 4), on(13 + index * 4)] }));
+  // The highest levels have the largest effects.
+  for (const { id, parts } of state.towers) {
+    parts.forEach((_, part) => {
+      for (let level = 1; level < HIGHEST_LEVEL; level += 1) simulation.send({ type: 'upgrade-part', tower: id, part });
+    });
+  }
   run(1);
   simulation.send({ type: 'start-wave' });
   run(seconds);

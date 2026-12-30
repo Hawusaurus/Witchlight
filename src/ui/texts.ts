@@ -1,4 +1,4 @@
-import type { PlacementProblem, TowerKind } from '../sim';
+import type { Element, PlacementProblem, TowerKind } from '../sim';
 
 export const towerTexts: Readonly<Record<TowerKind, { readonly name: string; readonly about: string }>> = {
   lantern: { name: 'Lantern', about: 'Its little comets set enemies on fire.' },
@@ -10,6 +10,13 @@ export const towerTexts: Readonly<Record<TowerKind, { readonly name: string; rea
   'burning-bramble': { name: 'Burning Bramble', about: 'Everything it scratches keeps burning.' },
   eclipse: { name: 'Eclipse', about: 'A beam that switches between day and night.' },
   nightbloom: { name: 'Nightbloom', about: 'Its pollen sends enemies to sleep.' },
+};
+
+/** What a part gets better at. */
+export const partTexts: Readonly<Record<Element, { readonly name: string; readonly better: string }>> = {
+  sun: { name: 'Sun', better: 'Burns more' },
+  nature: { name: 'Nature', better: 'Slows more' },
+  moon: { name: 'Moon', better: 'Grows faster' },
 };
 
 export const problemTexts: Readonly<Record<PlacementProblem, string>> = {
@@ -27,6 +34,8 @@ export const texts = {
   fullScreen: 'F11 for full screen',
   pickHint: 'Pick a tower, then click a stone square.',
   mergeHint: 'Two neighbours can merge: click the plus.',
+  upgradeHint: 'Click a tower to upgrade its parts.',
+  highest: 'Highest level',
   won: { title: 'The night is over', about: 'Dawn finds the glade, and the Witchlight still burns.' },
   lost: { title: 'The Witchlight went out', about: 'The glade lies cold, and the dark has come to stay.' },
 } as const;

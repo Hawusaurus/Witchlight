@@ -2,6 +2,7 @@ import type { Enemy, Tower, TowerKind } from '../../sim';
 import { colorCode, darker, glowCode, glowing, lighter } from '../palette';
 import type { Picture } from '../picture';
 import { ENEMY_FEET, type Spot, spotOf, type TowerPlaces } from '../places';
+import { powerOf } from '../power';
 import type { Sprite } from '../sprites';
 import { FLAME_FRAMES, flames } from './art';
 import { clamp, easeOut } from './shapes';
@@ -106,6 +107,14 @@ const strikes: Partial<Record<TowerKind, Strike>> = {
   },
 };
 
+/** What comes up next to the others when a tower is upgraded: the first ones at half of its power. */
+const MORE_SPROUTS: readonly Sprout[] = [
+  { shape: 'claw', x: -17, y: 1, delay: 0.05 },
+  { shape: 'claw', x: 18, y: 2, mirrored: true, delay: 0.06 },
+  { shape: 'bigClaw', x: -5, y: 9, delay: 0.07 },
+  { shape: 'bigClaw', x: 6, y: -9, mirrored: true, delay: 0.08 },
+];
+
 const RISE = 0.1;
 const SINK = 0.18;
 const RUN_STAY = 0.16;
@@ -141,9 +150,10 @@ export function createStrikes(stage: Stage, places: TowerPlaces): Strikes {
     if (out > 0) picture.stamp(sprite, Math.min(VINE_FRAMES - 1, Math.floor(out * VINE_FRAMES)), x, y, { mirrored });
   }
 
-  function comeUp(look: Strike, { x, y }: Spot, delay: number): void {
+  function comeUp(look: Strike, { x, y }: Spot, delay: number, power: number): void {
     const life = RISE + look.stay + SINK;
-    look.sprouts.forEach((sprout, index) => {
+    const more = MORE_SPROUTS.slice(0, Math.floor(power * 2) * 2);
+    [...look.sprouts, ...more].forEach((sprout, index) => {
       const sprite = vineOf(sprout.shape, look.tones);
       const [left, foot] = [x + sprout.x + stage.between(-2, 2), y + sprout.y];
       const stay = look.stay - (sprout.delay ?? 0) - index * 0.015;
@@ -171,7 +181,9 @@ export function createStrikes(stage: Stage, places: TowerPlaces): Strikes {
     }
     breakGround(look, { x, y }, life, delay);
     stage.later(delay, () => {
-      for (const spray of look.sprays) stage.spray({ x, y: y + 1, height: 2 }, spray);
+      for (const spray of look.sprays) {
+        stage.spray({ x, y: y + 1, height: 2 }, { ...spray, count: Math.round(spray.count * (1 + power)) });
+      }
     });
   }
 
@@ -227,6 +239,7 @@ export function createStrikes(stage: Stage, places: TowerPlaces): Strikes {
       const look = strikes[tower.kind];
       if (!look) return;
       const foot = places.footOf(tower);
+      const power = powerOf(tower);
       const groups: Spot[] = [];
       for (const enemy of enemies) {
         if (groups.length >= MOST_GROUPS) return;
@@ -237,7 +250,7 @@ export function createStrikes(stage: Stage, places: TowerPlaces): Strikes {
         const to = { x: spot.x + enemy.dirX * 3, y: spot.y + ENEMY_FEET + enemy.dirZ * 3 };
         if (groups.some(({ x, y }) => Math.hypot(to.x - x, to.y - y) < SHARED)) continue;
         const delay = look.spread * clamp((Math.hypot(to.x - foot.x, to.y - foot.y) - 20) / 40);
-        comeUp(look, to, delay);
+        comeUp(look, to, delay, power);
         if (groups.length < MOST_RUNNERS) runTo(look, foot, to, delay);
         groups.push(to);
       }

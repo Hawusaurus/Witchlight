@@ -2,6 +2,7 @@ import type { GameEvent, Shot, SimulationState, Tower, TowerKind } from '../../s
 import { glowCode, glowing, lighter, muchLighter } from '../palette';
 import type { Picture } from '../picture';
 import { ENEMY_CHEST, ENEMY_FEET, type Spot, spotBetween, spotOf, type TowerPlaces } from '../places';
+import { powerOf } from '../power';
 import { heartOf } from '../sprites';
 import { CRESCENT_FRAMES, crescentOf } from './art';
 import type { ParticleKind } from './particles';
@@ -98,6 +99,8 @@ interface Flight {
   readonly start: Shot;
   /** 1 or -1: the side that it bends to. */
   readonly side: number;
+  /** From 0 to 1, by the upgrades of its tower. */
+  readonly power: number;
   to: Spot;
   /** Share of the way that it has come. After 1, only its tail is still arriving. */
   progress: number;
@@ -133,6 +136,7 @@ export function createFlights(stage: Stage, places: TowerPlaces): Flights {
       from,
       start: { ...shot },
       side: shot.id % 2 === 0 ? 1 : -1,
+      power: powerOf(tower),
       to,
       progress: 0,
       pace: 0,
@@ -155,10 +159,10 @@ export function createFlights(stage: Stage, places: TowerPlaces): Flights {
   }
 
   function drawFlight(picture: Picture, flight: Flight): void {
-    const { look, progress, age } = flight;
+    const { look, progress, age, power } = flight;
     const tip = Math.min(1, progress);
     const back = Math.max(0, progress - look.tail);
-    const size = (look.head === 'crescent' ? 1 + growth * 0.35 : 1) * Math.min(1, 0.5 + age * 9);
+    const size = (look.head === 'crescent' ? 1 + growth * 0.35 : 1) * (1 + power * 0.35) * Math.min(1, 0.5 + age * 9);
     if (back >= 1) return;
     for (let index = 0; index <= TAIL_POINTS; index += 1) {
       const t = index / TAIL_POINTS;
@@ -174,7 +178,7 @@ export function createFlights(stage: Stage, places: TowerPlaces): Flights {
       picture.stamp(crescentOf(radius), age * 34 * flight.side + CRESCENT_FRAMES, x, y);
       return;
     }
-    if (look.head === 'corona') brightStar(picture, x, y, 8, 10 + Math.sin(age * 50), age * 9, CORONA);
+    if (look.head === 'corona') brightStar(picture, x, y, 8, (10 + Math.sin(age * 50)) * (1 + power * 0.35), age * 9, CORONA);
     blobs.add(x, y, look.radius * size);
     blobs.draw(picture, [[0.4, glowCode('gold', 1)], [-0.8, glowCode('gold', 3)]]);
   }
@@ -211,7 +215,7 @@ export function createFlights(stage: Stage, places: TowerPlaces): Flights {
           continue;
         }
         for (const [kind, rate] of look.loses) {
-          for (let left = stage.often(rate, seconds); left > 0; left -= 1) {
+          for (let left = stage.often(rate * (1 + flight.power), seconds); left > 0; left -= 1) {
             const { x, y } = placeOn(flight, flight.progress - stage.between(0, 0.12));
             stage.throwOne(kind, {
               x: x + stage.between(-3, 3),

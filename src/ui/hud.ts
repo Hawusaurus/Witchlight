@@ -11,14 +11,15 @@ import {
   type TowerKind,
   towerKinds,
   towers as towerData,
+  upgradeCostOf,
 } from '../sim';
 import { EMPTY, glowCode, glowing, lighter } from '../render/palette';
 import type { Picture } from '../render/picture';
 import { ENEMY_FEET, type Spot, spotOf, TILE, type TowerPlaces } from '../render/places';
 import type { Sprites } from '../render/sprites';
 import { createLettering } from './lettering';
-import { type Box, createPanels, ink, isInside } from './panels';
-import { problemTexts, texts, towerTexts } from './texts';
+import { type Box, createPanels, ink, isInside, type UpgradeLayout } from './panels';
+import { partTexts, problemTexts, texts, towerTexts } from './texts';
 
 /** What the mouse can point at. */
 type Target =
@@ -26,6 +27,9 @@ type Target =
   | { readonly type: 'card'; readonly kind: TowerKind }
   | { readonly type: 'merge'; readonly pair: Pair }
   | { readonly type: 'tower'; readonly tower: Tower }
+  /** A row of the window for upgrades, or the space around the rows. */
+  | { readonly type: 'upgrade'; readonly tower: Tower; readonly part: number }
+  | { readonly type: 'window' }
   | { readonly type: 'square'; readonly square: Square };
 
 /** Two neighbours that can become one tower. */
@@ -41,7 +45,7 @@ export interface Hud {
   point(spot: Spot | undefined): void;
   /** `keep` leaves the tower in the hand for the next square. */
   click(keep: boolean): void;
-  /** Puts away what the player holds. */
+  /** Puts away what the player holds, and closes the window for upgrades. */
   cancel(): void;
   /** Returns whether this key does something. */
   press(key: string): boolean;
@@ -77,17 +81,36 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   let isTitle = true;
   let mouse: Spot | undefined;
   let held: TowerKind | undefined;
+  /** The id of the tower whose window for upgrades is open. */
+  let selected: number | undefined;
   /** A short message at the mouse. */
   let note = { text: '', left: 0 };
   /** Seconds that a sign goes on reacting to a change. */
   const stirs = { light: 0, motes: 0 };
   let lastMotes = state.motes;
   let hasMerged = false;
+  let hasUpgraded = false;
   let status = '';
   let edges: Box = { x: 0, y: 0, width: 640, height: 360 };
 
   const isOver = (): boolean => state.phase === 'won' || state.phase === 'lost';
   const towerOn = ({ id }: Square): Tower | undefined => state.towers.find((tower) => tower.squares.includes(id));
+
+  const findSelected = (): Tower | undefined => state.towers.find(({ id }) => id === selected);
+  /** The spot above a tower that bubbles point at. */
+  const tipOf = (tower: Tower): Spot => {
+    const { x, y } = places.footOf(tower);
+    return { x, y: y - sprites[tower.kind].height + 6 };
+  };
+  const layoutOf = (tower: Tower): UpgradeLayout => {
+    const { x, y } = tipOf(tower);
+    return panels.layoutUpgrades(edges, tower.kind, x, y);
+  };
+  /** The part with the lowest level, which the key upgrades next. */
+  const findNextPart = ({ parts }: Tower): number | undefined => {
+    const open = parts.flatMap((part, index) => (upgradeCostOf(part) === undefined ? [] : [{ index, level: part.level }]));
+    return open.sort((a, b) => a.level - b.level)[0]?.index;
+  };
 
   /** All neighbours that can merge. Those the players cannot pay for are left out. */
   function findPairs(): readonly Pair[] {
@@ -131,6 +154,13 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     const isAt = (box: Box): boolean => isInside(box, x, y);
     if (isTitle) return isAt(beginBox()) ? { type: 'begin' } : undefined;
     if (isOver()) return isAt(againBox()) ? { type: 'again' } : undefined;
+    const own = findSelected();
+    if (own) {
+      const { box, rows } = layoutOf(own);
+      const part = rows.findIndex(isAt);
+      if (part >= 0) return { type: 'upgrade', tower: own, part };
+      if (isAt(box)) return { type: 'window' };
+    }
     const card = kinds.findIndex((_, index) => isAt(cardBox(index)));
     if (kinds[card]) return { type: 'card', kind: kinds[card] };
     if (state.phase === 'building' && isAt(waveBox())) return { type: 'wave' };
@@ -155,6 +185,18 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   function hold(kind: TowerKind): void {
     if (state.motes < towerData[kind].cost) say(problemTexts.motes);
     else held = held === kind ? undefined : kind;
+    selected = undefined;
+  }
+
+  function upgrade(tower: Tower, part: number): void {
+    const problem = simulation.findUpgradeProblem(tower.id, part);
+    if (problem === 'motes' || problem === 'over') return say(problemTexts[problem]);
+    if (!problem) send({ type: 'upgrade-part', tower: tower.id, part });
+  }
+
+  function putAway(): void {
+    held = undefined;
+    selected = undefined;
   }
 
   function begin(): void {
@@ -253,7 +295,9 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
   function findHint(): string | undefined {
     if (held || state.phase !== 'building') return undefined;
     if (state.towers.length === 0 && state.wave === 1) return texts.pickHint;
-    return !hasMerged && findPairs().length > 0 ? texts.mergeHint : undefined;
+    if (!hasMerged && findPairs().length > 0) return texts.mergeHint;
+    const canUpgrade = state.towers.some(({ id, parts }) => parts.some((_, part) => !simulation.findUpgradeProblem(id, part)));
+    return !hasUpgraded && !selected && state.wave > 1 && canUpgrade ? texts.upgradeHint : undefined;
   }
 
   return {
@@ -281,10 +325,18 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
           return hold(target.kind);
         case 'merge': {
           const [first, second] = target.pair.towers;
+          selected = undefined;
           return send({ type: 'merge-towers', towers: [first.id, second.id] });
         }
+        case 'upgrade':
+          return upgrade(target.tower, target.part);
+        case 'window':
+          return;
+        case 'tower':
+          selected = selected === target.tower.id ? undefined : target.tower.id;
+          return;
         case 'square': {
-          if (!held) return;
+          if (!held) return putAway();
           const problem = simulation.findPlacementProblem(held, target.square.id);
           if (problem) return say(problemTexts[problem]);
           send({ type: 'place-tower', tower: held, square: target.square.id });
@@ -292,13 +344,11 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
           return;
         }
         default:
-          held = undefined;
+          putAway();
       }
     },
 
-    cancel() {
-      held = undefined;
-    },
+    cancel: putAway,
 
     press(key) {
       if (key === ' ' || key === 'Enter') {
@@ -308,7 +358,16 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
         return true;
       }
       if (key === 'Escape') {
-        held = undefined;
+        putAway();
+        return true;
+      }
+      if (key.toLowerCase() === 'u' && !isTitle && !isOver()) {
+        const target = findTarget();
+        const tower = findSelected() ?? (target?.type === 'tower' ? target.tower : undefined);
+        if (!tower) return false;
+        const part = findNextPart(tower);
+        if (part === undefined) say(texts.highest);
+        else upgrade(tower, part);
         return true;
       }
       const kind = kinds[Number(key) - 1];
@@ -329,6 +388,12 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
           hasMerged = true;
           status = `Merged into ${towerTexts[event.tower.kind].name}`;
           return;
+        case 'part-upgraded': {
+          const { element, level } = event.part;
+          hasUpgraded = true;
+          status = `${towerTexts[event.tower.kind].name}: ${partTexts[element].name} is level ${level}`;
+          return;
+        }
         case 'wave-started':
           status = `Wave ${state.wave} of ${state.waveCount}`;
           return;
@@ -337,7 +402,7 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
           return;
         case 'won':
         case 'lost':
-          held = undefined;
+          putAway();
           status = `${texts[event.type].title}. ${texts[event.type].about}`;
           return;
         case 'restarted':
@@ -358,9 +423,10 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
     paintSquares(picture) {
       if (isTitle) return;
       const target = findTarget();
-      if (target?.type === 'tower') {
-        const { x, y } = spotOf(target.tower);
-        drawRange(picture, x, y + ENEMY_FEET, target.tower.kind);
+      const shown = findSelected() ?? (target?.type === 'tower' ? target.tower : undefined);
+      if (shown && target?.type !== 'merge') {
+        const { x, y } = spotOf(shown);
+        drawRange(picture, x, y + ENEMY_FEET, shown.kind);
       }
       if (target?.type === 'merge') {
         const [a, b] = target.pair.towers;
@@ -409,16 +475,22 @@ export function createHud(simulation: Simulation, sprites: Sprites, places: Towe
       }
 
       const panel = cardPanel();
+      const own = findSelected();
       if (target?.type === 'card') {
         const box = cardBox(kinds.indexOf(target.kind));
         panels.about(screen, target.kind, box.x + box.width / 2, panel.y - 1, { size: 'card' });
       } else if (target?.type === 'merge') {
         const { kind, x, y } = target.pair;
         panels.about(screen, kind, x, y - 38, { price: towerData[kind].cost });
+      } else if (own) {
+        panels.upgrades(screen, layoutOf(own), own, tipOf(own).x, {
+          hovered: target?.type === 'upgrade' ? target.part : undefined,
+          next: findNextPart(own),
+          motes: state.motes,
+        });
       } else if (target?.type === 'tower') {
-        const foot = places.footOf(target.tower);
-        const size = state.phase === 'wave' ? 'name' : 'tower';
-        panels.about(screen, target.tower.kind, foot.x, foot.y - sprites[target.tower.kind].height + 6, { size });
+        const { x, y } = tipOf(target.tower);
+        panels.about(screen, target.tower.kind, x, y, { size: state.phase === 'wave' ? 'name' : 'tower' });
       } else if (note.left <= 0) {
         const hint = findHint();
         if (hint) panels.say(screen, hint, panel.x + panel.width / 2, panel.y - 1);
