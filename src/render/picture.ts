@@ -34,6 +34,28 @@ export interface Picture {
   copy(source: Picture): void;
 }
 
+/** The first pixel of a row whose middle is less than this share (squared) of the radius away from x. */
+const firstWithin = (share: number, x: number, radius: number): number =>
+  share > 0 ? Math.floor(x - 0.5 - Math.sqrt(share) * radius) + 1 : Infinity;
+const lastWithin = (share: number, x: number, radius: number): number =>
+  share > 0 ? Math.ceil(x - 0.5 + Math.sqrt(share) * radius) - 1 : -Infinity;
+
+const spansOfFrames = new WeakMap<Uint8Array, Uint16Array>();
+
+/** For every row of a picture where its pixels begin and end. */
+function spansOf(frame: Uint8Array, width: number): Uint16Array {
+  const known = spansOfFrames.get(frame);
+  if (known) return known;
+  const spans = new Uint16Array((frame.length / width) * 2);
+  for (let line = 0; line * width < frame.length; line += 1) {
+    const row = frame.subarray(line * width, (line + 1) * width);
+    const first = row.findIndex((code) => code !== EMPTY);
+    if (first >= 0) spans.set([first, row.findLastIndex((code) => code !== EMPTY) + 1], line * 2);
+  }
+  spansOfFrames.set(frame, spans);
+  return spans;
+}
+
 export function createPicture(width: number, height: number, left = 0, top = 0, pixels?: Uint8Array): Picture {
   const data = pixels ?? new Uint8Array(width * height).fill(EMPTY);
 
@@ -48,6 +70,13 @@ export function createPicture(width: number, height: number, left = 0, top = 0, 
     const start = Math.max(0, Math.round(fromX) - left);
     const end = Math.min(width, Math.round(toX) - left);
     for (let index = line * width + start; index < line * width + end; index += 1) paintAt(index, paint);
+  };
+
+  /** Paints every second pixel from one x to another, the last one too. They are even on even lines. */
+  const dots = (start: number, fromX: number, toX: number, line: number, paint: Paint): void => {
+    const from = Math.max(left, fromX);
+    const end = Math.min(left + width - 1, toX);
+    for (let column = from + (Math.abs(from + line) % 2); column <= end; column += 2) paintAt(start + column, paint);
   };
 
   return {
@@ -74,16 +103,24 @@ export function createPicture(width: number, height: number, left = 0, top = 0, 
       }
     },
     glow(x, y, radiusX, radiusY, paint) {
-      const [fromX, toX] = [Math.max(left, Math.floor(x - radiusX)), Math.min(left + width, Math.ceil(x + radiusX))];
-      const [fromY, toY] = [Math.max(top, Math.floor(y - radiusY)), Math.min(top + height, Math.ceil(y + radiusY))];
-      for (let line = fromY; line < toY; line += 1) {
+      if (radiusX <= 0 || radiusY <= 0) return;
+      const toY = Math.min(top + height, Math.ceil(y + radiusY));
+      for (let line = Math.max(top, Math.floor(y - radiusY)); line < toY; line += 1) {
         const down = ((line + 0.5 - y) / radiusY) ** 2;
-        for (let column = fromX; column < toX; column += 1) {
-          const across = (column + 0.5 - x) / radiusX;
-          const far = across * across + down;
-          const inside = far < 0.58 || (far < 0.8 && (column + line) % 2 === 0) || (far < 1 && column % 2 === 0 && line % 2 === 0);
-          if (inside) paintAt((line - top) * width + column - left, paint);
+        const start = (line - top) * width - left;
+        const [first, last] = [firstWithin(1 - down, x, radiusX), lastWithin(1 - down, x, radiusX)];
+        const [firstDense, lastDense] = [firstWithin(0.8 - down, x, radiusX), lastWithin(0.8 - down, x, radiusX)];
+        const [firstFull, lastFull] = [firstWithin(0.58 - down, x, radiusX), lastWithin(0.58 - down, x, radiusX)];
+        // From the outside to the middle: every fourth pixel, every second one, all of them.
+        if (line % 2 === 0) {
+          dots(start, first, Math.min(last, firstDense - 1), 0, paint);
+          dots(start, Math.max(first, lastDense + 1, firstDense), last, 0, paint);
         }
+        dots(start, firstDense, Math.min(lastDense, firstFull - 1), line, paint);
+        dots(start, Math.max(firstDense, lastFull + 1, firstFull), lastDense, line, paint);
+        const end = start + Math.min(left + width - 1, lastFull);
+        if (typeof paint === 'number') data.fill(paint, start + Math.max(left, firstFull), Math.max(start + left, end + 1));
+        else for (let index = start + Math.max(left, firstFull); index <= end; index += 1) data[index] = paint[data[index] ?? EMPTY] ?? EMPTY;
       }
     },
     line(fromX, fromY, toX, toY, thickness, paint) {
@@ -106,6 +143,23 @@ export function createPicture(width: number, height: number, left = 0, top = 0, 
       const anchorX = mirrored ? sprite.width - 1 - sprite.anchorX : sprite.anchorX;
       const startX = Math.round(x) - Math.round(anchorX * wide) - left;
       const startY = Math.round(y) - Math.round(sprite.anchorY * tall) - top;
+      if (wide === 1 && tall === 1) {
+        // Most sprites keep their size. Only the part of each row that holds pixels is looked at.
+        const spans = spansOf(source, sprite.width);
+        const step = mirrored ? -1 : 1;
+        for (let line = Math.max(0, -startY); line < Math.min(sprite.height, height - startY); line += 1) {
+          const [from, to] = [spans[line * 2] ?? 0, spans[line * 2 + 1] ?? 0];
+          const first = Math.max(0, -startX, mirrored ? sprite.width - to : from);
+          const last = Math.min(width - startX, mirrored ? sprite.width - from : to);
+          let index = line * sprite.width + (mirrored ? sprite.width - 1 - first : first);
+          const target = (startY + line) * width + startX;
+          for (let column = first; column < last; column += 1, index += step) {
+            const code = source[index] ?? EMPTY;
+            if (code !== EMPTY) data[target + column] = recolor ? (recolor[code] ?? EMPTY) : code;
+          }
+        }
+        return;
+      }
       const [columns, lines] = [Math.round(sprite.width * wide), Math.round(sprite.height * tall)];
       for (let line = Math.max(0, -startY); line < Math.min(lines, height - startY); line += 1) {
         const sourceRow = Math.floor(line / tall) * sprite.width;

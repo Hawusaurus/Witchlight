@@ -40,6 +40,22 @@ describe('createPicture', () => {
     expect(draw(4)).toBe('....a|....b|.....');
     expect(draw(0, { stretch: [2, 1] })).toBe('aa...|bbbb.|.....');
   });
+
+  it('lets a glow fade out in dots, also at the edge of the picture', () => {
+    for (const [x, y, radiusX, radiusY] of [[15, 10, 12, 8], [2.3, 4.7, 9.4, 11.2], [28.5, 21, 14, 3.5], [10, 10, 0, 5]] as const) {
+      const picture = createPicture(30, 22, -3, -1);
+      picture.glow(x, y, radiusX, radiusY, A);
+      const expected = createPicture(30, 22, -3, -1);
+      for (let line = -1; line < 21; line += 1) {
+        for (let column = -3; column < 27; column += 1) {
+          const far = ((column + 0.5 - x) / radiusX) ** 2 + ((line + 0.5 - y) / radiusY) ** 2;
+          const isDense = far < 0.8 && (column + line) % 2 === 0;
+          if (far < 0.58 || isDense || (far < 1 && column % 2 === 0 && line % 2 === 0)) expected.dot(column, line, A);
+        }
+      }
+      expect(show(picture)).toBe(show(expected));
+    }
+  });
 });
 
 describe('colours', () => {

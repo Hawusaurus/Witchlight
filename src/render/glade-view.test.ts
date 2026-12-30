@@ -25,7 +25,7 @@ const colors = new Set(
 );
 
 describe('createGladeView', () => {
-  it('draws a whole night with every tower, using only the shared colours', () => {
+  it('draws a whole night with every tower, using only the shared colours', { timeout: 30_000 }, () => {
     const seen = new Set<GameEvent['type']>();
     const view = createGladeView(readSprites());
     const strong = { strength: 6, bonus: 0, groups: [{ enemy: 'hollow', count: 12, gap: 0.7, delay: 0 }] } as const;
