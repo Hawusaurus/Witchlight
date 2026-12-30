@@ -11,9 +11,9 @@ This file is the single source of project rules for every coding agent.
 
 The first map can be played alone: eight waves of two kinds of enemies walk through
 a square maze. The player places Sun, Nature and Moon towers on visible building
-squares and merges neighbours into six more towers. Three heroes stand in the glade,
-but they do nothing yet. There are no upgrades, classes, other elements, sound or
-co-op yet. `src/net/` does not exist until something needs it.
+squares, merges neighbours into six more towers and upgrades their parts. Three
+heroes stand in the glade, but they do nothing yet. There are no classes, other
+elements, sound or co-op yet. `src/net/` does not exist until something needs it.
 
 ## Fixed requirements
 
@@ -41,7 +41,8 @@ Do not build on these as if they were decided. Ask first.
 - How co-op connects two installed games: a small online server or one player
   hosting.
 - Everything `docs/design.md` marks as suggested or proposed.
-- How upgrades, levels and classes work. `docs/tower-proposal.md` has a proposal.
+- How classes and the levels of characters work. `docs/tower-proposal.md` has a
+  proposal.
 
 ## Tech
 

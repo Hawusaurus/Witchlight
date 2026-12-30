@@ -1,10 +1,10 @@
 # Elements, merging and upgrades
 
-Decided and built: building squares, the elements Sun, Nature and Moon, and their
-merges of two. Decided, but not built: merges of up to four and the elements Blood,
+Decided and built: building squares, the elements Sun, Nature and Moon, their merges
+of two, and upgrades. Decided, but not built: merges of up to four and the elements Blood,
 Spirit and Void.
 
-Everything else in here is a proposal: upgrades, classes and animals, levels, the
+Everything else in here is a proposal: classes and animals, levels of characters, the
 order of building it, and the names and tricks of the other merges.
 
 ## Building
@@ -33,12 +33,15 @@ There is no table of which element beats which. Elements are about what they do.
 
 ## Upgrades
 
+Built:
+
 - Players upgrade the parts of a tower, not the whole tower. Each part has levels
   1 to 3. In an Eclipse, a higher Sun part burns more, and a higher Moon part grows
   faster over the night.
 - Merging costs motes, and every level that was paid for before is kept.
 - The tower shows its levels as small gems in the colours of its elements.
-- In co-op, each player upgrades the parts they built.
+
+Proposed: in co-op, each player upgrades the parts they built.
 
 ## Class, animal and levels
 

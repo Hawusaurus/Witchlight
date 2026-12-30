@@ -13,9 +13,9 @@ Spells also depend on how the character appears in a match, which is still open.
 Decided: fox, bear and otter as races, and Witch, Hunter and Druid as classes. All
 other races and classes come later.
 
-Also decided: a square maze, building squares that can be seen, and the elements Sun,
-Nature and Moon with all merges of two. Elements, upgrades and names of larger merges
-are in `tower-proposal.md`.
+Also decided: a square maze, building squares that can be seen, the elements Sun,
+Nature and Moon with all merges of two, and upgrades for every part of a tower.
+Elements and names of larger merges are in `tower-proposal.md`.
 
 ### Built so far
 
@@ -23,10 +23,13 @@ are in `tower-proposal.md`.
   16 plots of four building squares.
 - **Towers:** three to place, and six that grow out of two neighbours in a plot.
   Players see a plus between towers that can merge.
+- **Upgrades:** a click on a tower shows its parts, one for each element in it. Every
+  part has levels 1 to 3, for 30 and then 50 motes. Merging keeps them. Gems at the
+  foot of a tower show its levels, and its attacks get bigger.
 - **Witchlight:** it has 20 light. Every enemy that reaches it puts out 1. At 0 the
   night is lost.
 - **Motes of light:** the currency. Fallen enemies and survived waves give motes, and
-  placing and merging towers costs them.
+  placing, merging and upgrading towers costs them.
 - **Night:** eight waves. Players start each one themselves and can build at any time.
   It gets darker from wave to wave, and the lamps begin to matter.
 
@@ -42,13 +45,20 @@ are in `tower-proposal.md`.
 | Eclipse | Sun + Moon | A beam that switches between day and night |
 | Nightbloom | Nature + Moon | Its pollen sends enemies to sleep |
 
+| Part | What a higher level does |
+|---|---|
+| Sun | More damage, and a much hotter fire |
+| Nature | More damage, slower enemies and longer sleep |
+| Moon | More damage, and it grows faster from wave to wave |
+
 | Enemy | What it is |
 |---|---|
 | Hollow | A small lost deer under a big skull mask. Slow and tough |
 | Hound | A ghost puppy with a bone mask. Fast and frail |
 
 The numbers are in `src/sim/data/`. Tests play whole nights with them: single towers
-alone always lose in the second half of the night, and every kind of merge can win it.
+alone always lose, even fully upgraded. Every kind of merge can win with upgrades. On
+badly chosen squares, upgrades decide whether the night is won.
 
 ## Races
 
