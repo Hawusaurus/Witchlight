@@ -2,6 +2,7 @@ export { enemies, type EnemyData, type EnemyKind } from './data/enemies';
 export {
   classNames,
   heroClasses,
+  HIGHEST_RANK,
   type HeroChoice,
   type HeroClass,
   type Race,
@@ -9,10 +10,15 @@ export {
   raceNames,
   raceOf,
   races,
+  rankOf,
+  type Skill,
+  skillGains,
+  skillNames,
   type SpellData,
   spellOf,
 } from './data/heroes';
 export { HIGHEST_LEVEL, type Part, statsOf, upgradeCostOf } from './data/levels';
+export { gladeNights, type Night } from './data/waves';
 export { type Element, findMerge, type TowerData, type TowerKind, towerKinds, towers } from './data/towers';
 export { createFixedStepper, type FixedStepper } from './fixed-step';
 export { distanceBetween } from './geometry';

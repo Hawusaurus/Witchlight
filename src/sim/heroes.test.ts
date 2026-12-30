@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { classNames, type HeroChoice, heroClasses, raceNames, races } from './data/heroes';
+import {
+  classNames,
+  type HeroChoice,
+  heroClasses,
+  HIGHEST_RANK,
+  raceNames,
+  raceOf,
+  races,
+  type Skill,
+  skillGains,
+  skillNames,
+  spellOf,
+} from './data/heroes';
 import { towers } from './data/towers';
-import type { Wave } from './data/waves';
+import { gladeNights, type Wave } from './data/waves';
 import { distanceBetween } from './geometry';
 import { gladeMap } from './maps/glade';
 import { createPath } from './path';
@@ -209,5 +221,82 @@ describe('spells', () => {
     const hero: Partial<Hero> = { race: 'otter', heroClass: 'druid' };
     expect(cast).toMatchObject({ hero, spell: { hero: 0, heroClass: 'druid' } });
     expect(cast?.type === 'spell-cast' && cast.enemies.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('skills', () => {
+  const learned = (skills: readonly Skill[], hero: HeroChoice = { race: 'bear', heroClass: 'witch' }): HeroChoice => ({ ...hero, skills });
+
+  it('make every spell and every animal better with each rank, up to the highest', () => {
+    for (const race of raceNames) {
+      for (const heroClass of classNames) {
+        const strength = (skills: readonly Skill[]): number => {
+          const hero = learned(skills, { race, heroClass });
+          const { seconds, harm = 1, reload } = spellOf(hero);
+          const { light = 0, mergeShare = 0, decoy } = raceOf(hero);
+          return (seconds * harm) / reload + light - mergeShare + (decoy?.play ?? 0);
+        };
+        for (const skill of ['spell', 'haste', 'animal'] as const) {
+          const ranks = Array.from({ length: HIGHEST_RANK + 2 }, (_, rank) => strength(Array.from({ length: rank }, () => skill)));
+          for (let rank = 1; rank <= HIGHEST_RANK; rank += 1) expect(ranks[rank]).toBeGreaterThan(ranks[rank - 1] ?? 0);
+          expect(ranks[HIGHEST_RANK + 1]).toBe(ranks[HIGHEST_RANK]);
+        }
+      }
+    }
+  });
+
+  it('give more motes and light at dusk, also after a restart', () => {
+    const { simulation, state } = start(learned(['pockets', 'pockets', 'animal']), { motes: 100 });
+    const atDusk = { motes: 100 + 2 * skillGains.pockets, light: FULL_LIGHT + races.bear.light + races.bear.gain.light };
+    expect(state).toMatchObject(atDusk);
+    simulation.send({ type: 'place-tower', tower: 'lantern', square: 0 });
+    simulation.send({ type: 'restart' });
+    simulation.step();
+    expect(state).toMatchObject(atDusk);
+  });
+
+  it('make upgrades cheaper', () => {
+    const { simulation, state } = start(learned(['tools']));
+    simulation.send({ type: 'place-tower', tower: 'lantern', square: 0 });
+    simulation.step();
+    const { motes } = state;
+    simulation.send({ type: 'upgrade-part', tower: state.towers[0]?.id ?? 0, part: 0 });
+    simulation.step();
+    expect(motes - state.motes).toBe(Math.round(30 * (1 - skillGains.tools)));
+    expect(simulation.upgradeCostOf({ element: 'sun', level: 3 })).toBeUndefined();
+  });
+
+  it('are used by the spell', () => {
+    const { simulation, state } = start(learned(['haste', 'spell'], { race: 'fox', heroClass: 'druid' }));
+    castAtFirst(simulation);
+    expect(state.heroes[0]?.wait).toBeCloseTo(heroClasses.druid.reload * (1 - skillGains.haste) - STEP_SECONDS);
+    expect(state.spells[0]?.left).toBeCloseTo(heroClasses.druid.seconds + heroClasses.druid.gain.seconds - STEP_SECONDS);
+  });
+
+  it('exist in ranks that no hero can fill in all nights', () => {
+    expect(skillNames.length * HIGHEST_RANK).toBeGreaterThan(gladeNights.length);
+  });
+});
+
+describe('choosing a night', () => {
+  it('works until the first tower stands, and survives a restart', () => {
+    const { simulation, state } = start({ race: 'fox', heroClass: 'witch' }, { waves: undefined, nights: gladeNights });
+    expect(state).toMatchObject({ night: 1, nightCount: gladeNights.length, waveCount: gladeNights[0]?.length });
+    const choose = (night: number): void => {
+      simulation.send({ type: 'choose-night', night });
+      simulation.step();
+    };
+    choose(5);
+    expect(state).toMatchObject({ night: 5, waveCount: gladeNights[4]?.length });
+    for (const odd of [0, 6, 1.5, Number.NaN]) choose(odd);
+    expect(state.night).toBe(5);
+    simulation.send({ type: 'place-tower', tower: 'thorn', square: 0 });
+    choose(2);
+    expect(state.night).toBe(5);
+    simulation.send({ type: 'restart' });
+    simulation.step();
+    expect(state.night).toBe(5);
+    choose(2);
+    expect(state.night).toBe(2);
   });
 });

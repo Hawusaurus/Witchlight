@@ -1,5 +1,5 @@
 import { enemies as enemyData, type EnemyKind } from './data/enemies';
-import { type DecoyData, type HeroChoice, raceOf, type SpellData, spellOf } from './data/heroes';
+import { type DecoyData, type HeroChoice, motesOf, raceOf, type SpellData, spellOf, upgradeShareOf } from './data/heroes';
 import { type Part, statsOf, upgradeCostOf } from './data/levels';
 import {
   type BurnData,
@@ -11,7 +11,7 @@ import {
   type TowerKind,
   towers as towerData,
 } from './data/towers';
-import { gladeWaves, type Wave } from './data/waves';
+import { gladeNights, type Night } from './data/waves';
 import { distanceBetween } from './geometry';
 import { type GameMap, gladeMap, type GroundPoint } from './maps/glade';
 import { createPath } from './path';
@@ -47,7 +47,9 @@ export const FULL_LIGHT = 20;
 
 export interface SimulationOptions {
   readonly map?: GameMap;
-  readonly waves?: readonly Wave[];
+  readonly nights?: readonly Night[];
+  /** Plays only this night. */
+  readonly waves?: Night;
   /** Motes the players start with. */
   readonly motes?: number;
   readonly heroes?: readonly HeroChoice[];
@@ -64,6 +66,8 @@ export interface Simulation {
   mergeCostOf(kind: TowerKind): number;
   /** Why these towers cannot merge, or undefined if they can. */
   findMergeProblem(first: number, second: number): MergeProblem | undefined;
+  /** What these players pay for the next level of a part, or undefined if there is none. */
+  upgradeCostOf(part: Part): number | undefined;
   /** Why this part of a tower cannot get its next level, or undefined if it can. */
   findUpgradeProblem(tower: number, part: number): UpgradeProblem | undefined;
   /** Where the spell of a hero lands if a player clicks here, or undefined if there is no enemy that it needs. */
@@ -123,7 +127,7 @@ const SHORTEST_JUMP = 1;
 const AIM_REACH = 3;
 
 export function createSimulation(seed: number, options: SimulationOptions = {}): Simulation {
-  const { map = gladeMap, waves = gladeWaves, motes = START_MOTES, onEvent } = options;
+  const { map = gladeMap, waves: only, nights = only ? [only] : gladeNights, motes = START_MOTES, onEvent } = options;
   const random = createRandom(seed);
   const path = createPath(map.path);
   const squares = listSquares(map);
@@ -135,6 +139,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
   const charms: Charm[] = [];
   const toys: Toy[] = [];
   const commands: Command[] = [];
+  let waves: Night = nights[0] ?? [];
   /** Enemies of the running wave that are still to come, next one last. */
   let coming: { readonly enemy: EnemyKind; readonly at: number }[] = [];
   let waveTime = 0;
@@ -143,6 +148,8 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
   const state: Writable<SimulationState> = {
     tick: 0,
     phase: 'building',
+    night: 1,
+    nightCount: nights.length,
     wave: 1,
     waveCount: waves.length,
     light: FULL_LIGHT,
@@ -186,11 +193,16 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     return state.motes < mergeCostOf(kind) ? 'motes' : undefined;
   }
 
+  function costOf(part: Part): number | undefined {
+    const cost = upgradeCostOf(part);
+    return cost && Math.round(cost * Math.min(1, ...heroes.map(upgradeShareOf)));
+  }
+
   function findUpgradeProblem(id: number, index: number): UpgradeProblem | undefined {
     if (isOver()) return 'over';
     const part = findTower(id)?.parts[index];
     if (!part) return 'gone';
-    const cost = upgradeCostOf(part);
+    const cost = costOf(part);
     if (cost === undefined) return 'highest';
     return state.motes < cost ? 'motes' : undefined;
   }
@@ -236,19 +248,37 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     const old = tower?.parts[index];
     if (!tower || !old || findUpgradeProblem(id, index)) return;
     const part: Part = { ...old, level: old.level + 1 };
-    state.motes -= upgradeCostOf(old) ?? 0;
+    state.motes -= costOf(old) ?? 0;
     tower.parts = tower.parts.with(index, part);
     tower.stats = statsOf(tower.kind, tower.parts);
     onEvent?.({ type: 'part-upgraded', tower, part });
   }
 
+  const hasBegun = (): boolean => state.phase !== 'building' || state.wave > 1 || shooters.length > 0;
+
+  /** What the players have at dusk depends on their heroes. */
+  function fillUp(): void {
+    const sumOf = (own: (hero: Hero) => number): number => heroes.reduce((sum, hero) => sum + own(hero), 0);
+    state.fullLight = FULL_LIGHT + sumOf((hero) => raceOf(hero).light ?? 0);
+    state.light = state.fullLight;
+    state.motes = motes + sumOf(motesOf);
+  }
+
   /** Only a night that has not begun yet can get other heroes. */
   function chooseHeroes(choices: readonly HeroChoice[]): void {
-    if (state.phase !== 'building' || state.wave > 1 || shooters.length > 0) return;
-    heroes.splice(0, heroes.length, ...choices.map(({ race, heroClass }) => ({ race, heroClass, wait: 0 })));
-    state.fullLight = FULL_LIGHT + heroes.reduce((sum, hero) => sum + (raceOf(hero).light ?? 0), 0);
-    state.light = state.fullLight;
+    if (hasBegun()) return;
+    const arrivals = choices.map(({ race, heroClass, skills = [] }) => ({ race, heroClass, skills: [...skills], wait: 0 }));
+    heroes.splice(0, heroes.length, ...arrivals);
+    fillUp();
     onEvent?.({ type: 'heroes-chosen' });
+  }
+
+  function chooseNight(night: number): void {
+    const next = nights[night - 1];
+    if (hasBegun() || !next) return;
+    waves = next;
+    Object.assign(state, { night, waveCount: waves.length });
+    onEvent?.({ type: 'night-chosen' });
   }
 
   function findSpellAim(index: number, x: number, z: number): SpellAim | undefined {
@@ -309,7 +339,8 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     toys.length = 0;
     coming = [];
     for (const hero of heroes) hero.wait = 0;
-    Object.assign(state, { phase: 'building', wave: 1, light: state.fullLight, motes });
+    Object.assign(state, { phase: 'building', wave: 1 });
+    fillUp();
     onEvent?.({ type: 'restarted' });
   }
 
@@ -317,6 +348,8 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     switch (command.type) {
       case 'choose-heroes':
         return chooseHeroes(command.heroes);
+      case 'choose-night':
+        return chooseNight(command.night);
       case 'cast-spell':
         return cast(command.hero, command.x, command.z);
       case 'place-tower': {
@@ -642,6 +675,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     findPlacementProblem,
     mergeCostOf,
     findMergeProblem,
+    upgradeCostOf: costOf,
     findUpgradeProblem,
     findSpellAim,
     findSpellProblem,

@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { classNames, type HeroChoice, raceNames } from './data/heroes';
+import { classNames, type HeroChoice } from './data/heroes';
 import { HIGHEST_LEVEL } from './data/levels';
-import { type TowerKind, towerKinds, towers } from './data/towers';
-import { growTowers, playNight, rankPairs, rankPlots, rankSquares, type Wish } from './test-player';
+import { type TowerKind, towers } from './data/towers';
+import { growTowers, heroes, kindsOf, mix, playNight, plotsFrom, rankPairs, rankPlots, rankSquares, type Wish } from './test-player';
 
 /** Computer players play whole nights, so these tests take a while. */
 describe('fairness of the night', () => {
-  const kindsOf = (parts: number): readonly TowerKind[] => towerKinds.filter((kind) => towers[kind].parts.length === parts);
   const [singles, pairs, threes, fours] = [kindsOf(1), kindsOf(2), kindsOf(3), kindsOf(4)];
-  /** Players take turns through these towers, in another order every night. */
-  const mix = (kinds: readonly TowerKind[], night: number) => (index: number): TowerKind =>
-    kinds[(index * 3 + night * 2) % kinds.length] ?? 'lantern';
   const singleFor = (kind: TowerKind, part: number): TowerKind =>
     singles.find((single) => towers[single].parts[0] === towers[kind].parts[part]) ?? 'lantern';
 
@@ -36,14 +32,7 @@ describe('fairness of the night', () => {
     const better = rankPairs(4).map(([on]) => upgrade(on, 2));
     return [...own.slice(0, 4), ...better.slice(0, 4), ...own.slice(4).flatMap((wishes, index) => [wishes, better[index + 4] ?? []])].flat();
   };
-  /** The plots where towers see a good part of the path, leaving out this share of the best ones. */
-  const plotsFrom = (share: number): readonly number[] => {
-    const plots = rankPlots(4.5);
-    return plots.slice(Math.floor(plots.length * share));
-  };
 
-  /** All nine of them. */
-  const heroes: readonly HeroChoice[] = raceNames.flatMap((race) => classNames.map((heroClass) => ({ race, heroClass })));
   const heroAt = (index: number): readonly HeroChoice[] => heroes.slice(index % heroes.length).slice(0, 1);
   const nights = [0, 1, 2, 3, 4, 5];
 

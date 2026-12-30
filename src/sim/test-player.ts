@@ -1,3 +1,4 @@
+import { classNames, type HeroChoice, raceNames } from './data/heroes';
 import { HIGHEST_LEVEL } from './data/levels';
 import { type Element, type TowerKind, towerKinds, towers as towerData } from './data/towers';
 import { distanceBetween } from './geometry';
@@ -48,14 +49,29 @@ export function rankPlots(range: number): readonly number[] {
   return views.map((_, plot) => plot).sort((a, b) => (views[b] ?? 0) - (views[a] ?? 0) || a - b);
 }
 
-/** Players start on so many plots at once before they make their towers bigger. */
-const FIRST_PLOTS = 3;
+/** The plots where towers see a good part of the path, leaving out this share of the best ones. */
+export function plotsFrom(share: number): readonly number[] {
+  const plots = rankPlots(4.5);
+  return plots.slice(Math.floor(plots.length * share));
+}
 
-/** Builds one merged tower on each of these plots: first pairs, then the whole towers, then their upgrades. */
+/** All towers with this many parts. */
+export const kindsOf = (parts: number): readonly TowerKind[] => towerKinds.filter((kind) => towerData[kind].parts.length === parts);
+/** Players take turns through these towers, in another order every night. */
+export const mix = (kinds: readonly TowerKind[], night: number) => (index: number): TowerKind =>
+  kinds[(index * 3 + night * 2) % kinds.length] ?? 'lantern';
+/** All nine of them. */
+export const heroes: readonly HeroChoice[] = raceNames.flatMap((race) => classNames.map((heroClass) => ({ race, heroClass })));
+
+/**
+ * Builds one merged tower on each of these plots: first pairs, then the whole towers, then their upgrades.
+ * Players start on `together` plots at once. The best ones finish one tower after the other.
+ */
 export function growTowers(
   plots: readonly number[],
   choose: (index: number) => TowerKind,
   isUpgraded: boolean,
+  together = 3,
 ): readonly Wish[] {
   const singleOf = (element: Element): TowerKind =>
     towerKinds.find((kind) => towerData[kind].parts.length === 1 && towerData[kind].parts[0] === element) ?? 'lantern';
@@ -71,12 +87,12 @@ export function growTowers(
     Array.from({ length: isUpgraded ? HIGHEST_LEVEL - 1 : 0 }).flatMap(() =>
       towerData[choose(index)].parts.map((_, part): Wish => ({ upgrade: (plots[index] ?? 0) * 4, part })),
     );
-  const [first, rest] = [plots.slice(0, FIRST_PLOTS).map((_, index) => index), plots.slice(FIRST_PLOTS)];
+  const [first, rest] = [plots.slice(0, together).map((_, index) => index), plots.slice(together)];
   return [
     ...first.flatMap((index) => grow(index, 0, 2)),
     ...first.flatMap((index) => grow(index, 2, 4)),
     ...first.flatMap(upgrade),
-    ...rest.flatMap((_, offset) => [...grow(FIRST_PLOTS + offset, 0, 4), ...upgrade(FIRST_PLOTS + offset)]),
+    ...rest.flatMap((_, offset) => [...grow(together + offset, 0, 4), ...upgrade(together + offset)]),
   ];
 }
 

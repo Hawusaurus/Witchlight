@@ -102,6 +102,9 @@ export type Phase = 'building' | 'wave' | 'won' | 'lost';
 export interface SimulationState {
   readonly tick: number;
   readonly phase: Phase;
+  /** Which of the nights it is. Starts at 1, and every night is harder than the one before. */
+  readonly night: number;
+  readonly nightCount: number;
   /** The running wave, or the next one while building. Starts at 1. */
   readonly wave: number;
   readonly waveCount: number;
@@ -122,6 +125,8 @@ export interface SimulationState {
 export type Command =
   /** One hero for every player. Only before the first tower of the night. */
   | { readonly type: 'choose-heroes'; readonly heroes: readonly HeroChoice[] }
+  /** Goes to another night, counted from 1. Only before the first tower of the night. */
+  | { readonly type: 'choose-night'; readonly night: number }
   /** Casts the spell of a hero, counted from 0, close to a spot on the ground. */
   | { readonly type: 'cast-spell'; readonly hero: number; readonly x: number; readonly z: number }
   | { readonly type: 'place-tower'; readonly tower: TowerKind; readonly square: number }
@@ -166,6 +171,7 @@ export type GameEvent =
   | { readonly type: 'decoy-placed'; readonly decoy: Decoy }
   | { readonly type: 'decoy-gone'; readonly decoy: Decoy }
   | { readonly type: 'heroes-chosen' }
+  | { readonly type: 'night-chosen' }
   | { readonly type: 'enemy-fell'; readonly enemy: Enemy }
   | { readonly type: 'light-hurt'; readonly enemy: Enemy }
   | { readonly type: 'wave-started' }
