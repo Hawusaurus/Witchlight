@@ -7,6 +7,9 @@ import { createRandom } from './random';
 
 export const STEP_SECONDS = 1 / 30;
 
+/** A new tower grows this long before it can fire. */
+export const GROWTH_SECONDS = 0.9;
+
 export const START_MOTES = 130;
 export const FULL_LIGHT = 20;
 
@@ -80,7 +83,7 @@ export type PlacementProblem = 'path' | 'forest' | 'altar' | 'tower' | 'motes' |
 export type GameEvent =
   | { readonly type: 'tower-placed'; readonly tower: Tower }
   | { readonly type: 'tower-fired'; readonly tower: Tower; readonly shot: Shot }
-  | { readonly type: 'enemy-hit'; readonly enemy: Enemy }
+  | { readonly type: 'enemy-hit'; readonly enemy: Enemy; readonly shot: Shot }
   | { readonly type: 'enemy-fell'; readonly enemy: Enemy }
   | { readonly type: 'light-hurt'; readonly enemy: Enemy }
   | { readonly type: 'wave-started' }
@@ -196,7 +199,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
         const { tower: kind, x, z } = command;
         if (findPlacementProblem(kind, x, z)) return;
         state.motes -= towerData[kind].cost;
-        const tower: Shooter = { id: nextId(), kind, x, z, wait: 0 };
+        const tower: Shooter = { id: nextId(), kind, x, z, wait: GROWTH_SECONDS };
         shooters.push(tower);
         onEvent?.({ type: 'tower-placed', tower });
         return;
@@ -297,7 +300,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       }
       shots.splice(shots.indexOf(shot), 1);
       target.health = Math.max(0, target.health - damage);
-      onEvent?.({ type: 'enemy-hit', enemy: target });
+      onEvent?.({ type: 'enemy-hit', enemy: target, shot });
       if (target.health > 0) continue;
       walkers.splice(walkers.indexOf(target), 1);
       state.motes += enemyData[target.kind].motes;

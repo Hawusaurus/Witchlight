@@ -11,26 +11,44 @@ import {
 import { float, hash, pass, renderOutput, screenCoordinate, screenUV, smoothstep, time, vec2, vec4 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import enemiesUrl from '../../assets/models/enemies.glb?url';
 import propsUrl from '../../assets/models/props.glb?url';
+import towersUrl from '../../assets/models/towers.glb?url';
 import treesUrl from '../../assets/models/trees.glb?url';
-import { gladeMap } from '../sim';
+import { type GameEvent, gladeMap, type GroundPoint, type SimulationState, towers as towerData } from '../sim';
 import { createFireflies, createFog, createMist, createNightLights, createWatchers } from './atmosphere';
 import { createCamera, frameMap } from './camera';
+import { createEffects } from './effects';
+import { createEnemies, enemyLooks } from './enemies';
 import { createForest } from './forest';
 import { createFieldTexture, createGround } from './ground';
+import { createLampLight } from './lamp-light';
 import { loadModels } from './models';
 import { createNoiseTexture } from './noise';
 import { palette } from './palette';
+import { pickGround } from './picking';
 import { createResolutionControl } from './resolution';
+import { createShots } from './shots';
 import { createTerrain } from './terrain';
+import { createTowers, type Ghost } from './towers';
 import { createWitchlight } from './witchlight';
 
 const MAX_PIXEL_RATIO = 1.5;
 /** Height of the flame's foot above the altar. */
 const FLAME_HEIGHT = 0.95;
 
+/** Pictures in which everything is drawn once, so that no shader has to be built during a fight. */
+const WARM_UP = 2;
+
 export interface GladeView {
-  render(): void;
+  /** Shows something that happened in the rules. */
+  handle(event: GameEvent): void;
+  /** The spot on the ground under a point of the window. */
+  pick(clientX: number, clientY: number): GroundPoint | undefined;
+  /** Shows a tower that is about to be placed, or hides it again. */
+  preview(ghost: Ghost | undefined): void;
+  /** Draws the game. `alpha` is how far the next step has come, from 0 to 1. */
+  render(state: SimulationState, alpha: number): void;
 }
 
 /** The first map: the enchanted glade at night. */
@@ -40,7 +58,7 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  const [, models] = await Promise.all([renderer.init(), loadModels([treesUrl, propsUrl])]);
+  const [, models] = await Promise.all([renderer.init(), loadModels([treesUrl, propsUrl, enemiesUrl, towersUrl])]);
 
   const map = gladeMap;
   const terrain = createTerrain(map);
@@ -50,13 +68,24 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
   const witchlight = createWitchlight(flame, noise);
   const lightPosition = flame.clone().add(witchlight.light.position);
 
+  const lampLight = createLampLight(map);
+  const surface = { light: lightPosition, lamps: lampLight.glow };
+  const forest = createForest(map, terrain, models, surface);
+  const towers = createTowers(terrain, models, surface);
+  const enemies = createEnemies(map, terrain, models, surface);
+  const effects = createEffects(noise, lightPosition);
+  const shots = createShots(towers, enemies, effects);
+
   const scene = new Scene();
   scene.background = new Color(palette.night);
   scene.fogNode = createFog(map, noise);
   scene.add(
     createNightLights(),
-    createGround(map, terrain, field, noise),
-    createForest(map, terrain, models, lightPosition),
+    createGround(map, terrain, field, noise, lampLight.glow),
+    forest.object,
+    towers.object,
+    enemies.object,
+    effects.object,
     createMist(terrain, field, noise),
     createFireflies(map),
     createWatchers(map, terrain),
@@ -88,12 +117,62 @@ export async function createGladeView(canvas: HTMLCanvasElement): Promise<GladeV
   resize();
 
   const adjustResolution = createResolutionControl((scale) => scenePass.setResolutionScale(scale));
+  const spot = new Vector3();
   let previous = performance.now();
+  let pictures = 0;
+  /** What the flame shows. It follows the rules a little later. */
+  let burning = 1;
   return {
-    render() {
+    handle(event) {
+      switch (event.type) {
+        case 'tower-placed': {
+          const { kind, x, z } = event.tower;
+          forest.clear(x, z, towerData[kind].radius + 0.35);
+          effects.raise(spot.set(x, terrain.height(x, z), z));
+          return;
+        }
+        case 'tower-fired':
+          towers.recoil(event.tower.id);
+          effects.fire(towers.muzzle(event.tower, spot));
+          return;
+        case 'enemy-hit':
+          shots.land(event.shot.id);
+          enemies.flash(event.enemy.id);
+          effects.hit(enemies.chest(event.enemy, 1, spot));
+          return;
+        case 'enemy-fell':
+          effects.fall(enemies.chest(event.enemy, 1, spot), enemyLooks[event.enemy.kind].height);
+          return;
+        case 'light-hurt':
+          effects.hurt(enemies.chest(event.enemy, 1, spot));
+          return;
+        case 'restarted':
+          forest.restore();
+          return;
+      }
+    },
+    pick(clientX, clientY) {
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      return pickGround(camera, terrain, ((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2);
+    },
+    preview: towers.preview,
+    render(state, alpha) {
       const now = performance.now();
-      adjustResolution((now - previous) / 1000);
+      const elapsed = (now - previous) / 1000;
       previous = now;
+      adjustResolution(elapsed);
+      if (pictures <= WARM_UP) {
+        towers.preview(pictures < WARM_UP ? { ...map.witchlight, kind: 'lantern', allowed: true } : undefined);
+        pictures += 1;
+      }
+
+      burning += (state.light / state.fullLight - burning) * Math.min(1, elapsed * 3);
+      witchlight.setStrength(burning < 0.005 ? 0 : burning);
+      const { lampsChanged, standingChanged } = towers.update(state.towers, now / 1000);
+      if (lampsChanged) lampLight.update(towers.lamps);
+      if (standingChanged) witchlight.light.shadow.needsUpdate = true;
+      enemies.update(state.enemies, alpha, now / 1000);
+      shots.update(state, alpha);
       pipeline.render();
     },
   };

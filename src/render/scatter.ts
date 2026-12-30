@@ -27,6 +27,8 @@ export interface Layer {
   readonly solid?: number;
   readonly lean?: number;
   readonly sway?: number;
+  /** Trees stay when a tower is built next to them. Everything else makes room. */
+  readonly tree?: boolean;
   readonly leafy?: boolean;
   readonly castShadow?: boolean;
   /** Free space kept to other models with a radius. */
@@ -48,6 +50,7 @@ export const FOREST_LAYERS: readonly Layer[] = [
   },
   {
     models: ['twisted_a', 'twisted_b', 'twisted_c'],
+    tree: true,
     // Its hollow looks like a screaming mouth.
     facing: ['twisted_b'],
     spacing: 4.4,
@@ -61,6 +64,7 @@ export const FOREST_LAYERS: readonly Layer[] = [
   },
   {
     models: ['fir_a', 'fir_b', 'fir_c'],
+    tree: true,
     spacing: 2.9,
     chance: (forest) => (forest > 2 ? Math.min(0.92, 0.35 + forest * 0.12) : 0),
     size: [0.6, 1],

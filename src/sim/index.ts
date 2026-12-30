@@ -9,6 +9,7 @@ export {
   createSimulation,
   type Enemy,
   type GameEvent,
+  GROWTH_SECONDS,
   type Mover,
   type Phase,
   type PlacementProblem,

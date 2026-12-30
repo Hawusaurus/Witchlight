@@ -128,8 +128,15 @@ const slabs = Fn(([spot]: [Node<'vec2'>]) => {
   return vec3(nearest, second, pick);
 });
 
-export function createGround(map: GameMap, terrain: Terrain, field: Texture, noise: Texture): Mesh {
+export function createGround(
+  map: GameMap,
+  terrain: Terrain,
+  field: Texture,
+  noise: Texture,
+  lamps: Node<'vec3'>,
+): Mesh {
   const material = new MeshLambertNodeMaterial();
+  material.emissiveNode = lamps;
   const spot = positionWorld.xz;
 
   material.colorNode = Fn(() => {

@@ -13,13 +13,18 @@ import {
   vec3,
 } from 'three/tsl';
 import { createFlame } from './flame';
+import { witchlightStrength } from './materials';
 import { palette } from './palette';
 
 const SPARKS = 46;
+const FULL_POWER = 70;
+const HALO_SIZE = 13;
 
 export interface Witchlight {
   readonly object: Group;
   readonly light: PointLight;
+  /** Sets how bright it burns, from 0 (gone out) to 1. */
+  setStrength(strength: number): void;
 }
 
 function createHalo(): Sprite {
@@ -30,7 +35,7 @@ function createHalo(): Sprite {
   material.blending = AdditiveBlending;
   material.colorNode = color(palette.mint).mul(falloff.pow(2.8).mul(0.16).mul(breath));
   const halo = new Sprite(material);
-  halo.scale.setScalar(13);
+  halo.scale.setScalar(HALO_SIZE);
   halo.position.y = 1.1;
   halo.renderOrder = 2;
   return halo;
@@ -61,9 +66,13 @@ export function createWitchlight(position: Vector3, noise: Texture): Witchlight 
   const object = new Group();
   object.name = 'Witchlight';
   object.position.copy(position);
-  object.add(createHalo(), createFlame(noise), createSparks());
+  const halo = createHalo();
+  const flame = createFlame(noise);
+  const flameSize = flame.scale.clone();
+  const sparks = createSparks();
+  object.add(halo, flame, sparks);
 
-  const light = new PointLight(palette.mint, 70, 48, 1.25);
+  const light = new PointLight(palette.mint, FULL_POWER, 48, 1.25);
   light.position.set(0, 2.4, 0);
   light.castShadow = true;
   light.shadow.mapSize.set(1024, 1024);
@@ -76,5 +85,18 @@ export function createWitchlight(position: Vector3, noise: Texture): Witchlight 
   light.shadow.autoUpdate = false;
   light.shadow.needsUpdate = true;
   object.add(light);
-  return { object, light };
+  return {
+    object,
+    light,
+    setStrength(strength) {
+      const burning = strength > 0.001;
+      flame.visible = sparks.visible = halo.visible = burning;
+      // It stays easy to see until it is nearly gone.
+      flame.scale.copy(flameSize).multiplyScalar(0.35 + 0.65 * strength);
+      halo.scale.setScalar(HALO_SIZE * (0.4 + 0.6 * strength));
+      sparks.count = Math.max(1, Math.round(SPARKS * strength));
+      light.intensity = burning ? FULL_POWER * (0.25 + 0.75 * strength) : 0;
+      witchlightStrength.value = strength;
+    },
+  };
 }
