@@ -21,8 +21,8 @@ copy or trace sprites, characters or tiles from another game.
 
 - `pix.py` has the drawing tools (`Art`) and `Sprite`: frames of one size, and the
   pixel in them that stands on the ground.
-- `nature.py`, `towers.py`, `people.py` and `ui.py` each have a function `sprites()`
-  that returns all their sprites by name. `later.py` keeps towers for elements that
+- `nature.py`, the three `towers` files, `people.py` and `ui.py` each have a function
+  `sprites()` that returns all their sprites by name. `later.py` keeps towers for elements that
   are not in the game yet.
 - `npm run sprites` packs them into `assets/sprites/`. With `-- sheet` it also saves
   an enlarged picture to `tools/pixel/sheet.png`. Look at it after every change.

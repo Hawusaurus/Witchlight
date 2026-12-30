@@ -1,4 +1,6 @@
-"""The towers: one for every element, and one for every merge of two.
+"""The small towers: one for every element, and one for every merge of two.
+
+`towers_pure.py` and `towers_mixed.py` have the merges of three and four, and use the tools in here.
 
 Every tower is a function that draws one frame in a given `Pose`. The poses are shared, so all towers
 breathe and strike in the same rhythm. Heights count upwards from `g`, the lower edge of the picture.
@@ -579,13 +581,20 @@ HEARTS = {
 }
 
 
-def sprites():
-    def standing(draw, poses, **more):
-        frames = [draw(p, **more) for p in poses]
-        return Sprite(frames, (frames[0].w // 2, frames[0].h - 2))
+def standing(towers, nights=()):
+    """The pictures of these towers: at rest and for their attack. The ones in `nights` have a second attack."""
+    def frames(draw, poses, **more):
+        pictures = [draw(p, **more) for p in poses]
+        return Sprite(pictures, (pictures[0].w // 2, pictures[0].h - 2))
+
     book = {}
-    for name, draw in TOWERS.items():
-        book[name] = standing(draw, IDLE)
-        book[f'{name}-attack'] = standing(draw, ATTACK)
-    book['eclipse-attack-night'] = standing(eclipse, ATTACK, night=True)
+    for name, draw in towers.items():
+        book[name] = frames(draw, IDLE)
+        book[f'{name}-attack'] = frames(draw, ATTACK)
+    for name in nights:
+        book[f'{name}-attack-night'] = frames(towers[name], ATTACK, night=True)
     return book
+
+
+def sprites():
+    return standing(TOWERS, ['eclipse'])

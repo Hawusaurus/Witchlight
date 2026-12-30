@@ -44,20 +44,24 @@ class Art:
         from PIL import ImageDraw
         i = Image.new('1', (self.w * 4, self.h * 4))
         ImageDraw.Draw(i).polygon([(px * 4, py * 4) for px, py in points], fill=1)
-        a = np.asarray(i).reshape(self.h, 4, self.w, 4).mean((1, 3))
-        return a >= 0.5
+        a = np.asarray(i, np.uint8).reshape(self.h, 4, self.w, 4)
+        # At least half of the 16 parts of a pixel.
+        return a.sum(3, dtype=np.uint8).sum(1, dtype=np.uint8) >= 8
 
     def line(self, points, widths):
         """A thick, tapering line through the points."""
         m = np.zeros((self.h, self.w), bool)
         pts = np.array(points, float)
+        places = np.linspace(0, 1, len(widths))
         for k in range(len(pts) - 1):
             a, b = pts[k], pts[k + 1]
-            for t in np.linspace(0, 1, int(max(2, np.hypot(*(b - a)) * 3))):
-                p = a + (b - a) * t
-                u = (k + t) / (len(pts) - 1)
-                w = np.interp(u, np.linspace(0, 1, len(widths)), widths) / 2
-                m |= (self.x - p[0]) ** 2 + (self.y - p[1]) ** 2 <= max(w, 0.55) ** 2
+            ts = np.linspace(0, 1, int(max(2, np.hypot(*(b - a)) * 3)))
+            radii = np.maximum(np.interp((k + ts) / (len(pts) - 1), places, widths) / 2, 0.55)
+            for t, r in zip(ts.tolist(), radii.tolist()):
+                x, y = (a + (b - a) * t).tolist()
+                # Only the pixels around the spot are looked at.
+                near = (slice(max(0, int(y - r) - 1), max(0, int(y + r) + 2)), slice(max(0, int(x - r) - 1), max(0, int(x + r) + 2)))
+                m[near] |= (self.x[near] - x) ** 2 + (self.y[near] - y) ** 2 <= r ** 2
         return m
 
     # --- painting

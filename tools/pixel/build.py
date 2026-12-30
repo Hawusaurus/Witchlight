@@ -5,6 +5,7 @@ With `-- sheet` it also saves an enlarged picture of every sprite to tools/pixel
 import importlib
 import json
 import sys
+from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
@@ -12,14 +13,22 @@ from PIL import Image
 from style import RAMPS, rgba
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULES = ['nature', 'towers', 'people', 'ui']
+TOWERS = ['towers', 'towers_pure', 'towers_mixed']
+MODULES = ['nature', *TOWERS, 'people', 'ui']
 WIDTH = 1040
 
 
+def draw(module):
+    return importlib.import_module(module).sprites()
+
+
 def collect():
+    """Draws every module in a process of its own, because the towers take a while."""
+    with Pool(len(MODULES)) as pool:
+        drawn = pool.map(draw, MODULES, chunksize=1)
     book = {}
-    for module in MODULES:
-        for name, sprite in importlib.import_module(module).sprites().items():
+    for sprites in drawn:
+        for name, sprite in sprites.items():
             assert name not in book, f'{name} is drawn twice'
             assert len({f.size for f in sprite.frames}) == 1, f'{name} has frames of different sizes'
             book[name] = sprite
@@ -67,7 +76,7 @@ def main():
     ramps = ',\n'.join(f'    {json.dumps(n)}: {json.dumps(s)}' for n, s in RAMPS.items())
     # Where the attacks of a tower and the spells of a hero start, counted from the pixel they stand on,
     # and the width of every letter.
-    hearts = importlib.import_module('towers').HEARTS
+    hearts = {name: spot for module in TOWERS for name, spot in importlib.import_module(module).HEARTS.items()}
     hands = importlib.import_module('people').HANDS
     ui = importlib.import_module('ui')
     letters = {'characters': ui.CHARACTERS, 'advance': ui.ADVANCE}
