@@ -1,0 +1,58 @@
+# Witchlight design
+
+What is in the game. Project rules live in `AGENTS.md`.
+
+A character is one race plus one class. The race gives a lasting bonus. The class
+gives spells and changes the towers its player helps to bind.
+
+All bonuses, spells and binding effects below are proposals and can still change.
+Spells also depend on how the character appears in a match, which is still open.
+
+## Races
+
+Requested: badger, fox, elk, bear, otter, mouse, sparrow, caterpillar.
+Suggested: owl, hedgehog, toad, raven.
+
+| Race | Bonus | Body |
+|---|---|---|
+| Badger | Can build on rough ground where others can't | Shared |
+| Fox | Places a decoy that stalls enemies | Shared |
+| Elk | The Witchlight reaches further, giving more building space | Shared |
+| Bear | The glade survives more hits | Shared |
+| Otter | Bound towers can stand further apart | Shared |
+| Mouse | Finds extra building materials after every wave | Shared |
+| Hedgehog | Enemies that reach the glade get hurt | Shared |
+| Toad | Poison and curses last longer | Shared |
+| Owl | Reveals hidden enemies early | Bird |
+| Sparrow | Towers standing close together attack faster | Bird |
+| Raven | Strong enemies drop something extra | Bird |
+| Caterpillar | Starts weak, spins a cocoon, and turns into a powerful moth during the match | Own |
+
+Body types:
+
+- **Shared:** one skeleton with swappable heads, ears, tails and proportions.
+- **Bird:** a variant of the shared skeleton with wings and a beak.
+- **Own:** the caterpillar needs its own body, a cocoon and a moth form.
+
+Sizes are exaggerated, not realistic. Small animals stand on something, such as a
+stump or a mushroom, so a mouse stays readable next to a bear.
+
+## Classes
+
+Requested: witch, sorcerer, hunter, druid, fighter (called Warden here).
+Suggested: bard, alchemist, necromancer, beekeeper.
+
+| Class | Role | Example spell | Effect on a binding |
+|---|---|---|---|
+| Witch | Weakens enemies | Hexes an area so enemies there take more damage | Adds a curse |
+| Sorcerer | Raw power | Overcharges one tower for a few seconds | Its hits jump to nearby enemies |
+| Hunter | Kills single targets | Marks one enemy for all towers to focus | Hits the strongest enemy hardest |
+| Druid | Controls the path | Grows roots that hold enemies in place | Repairs nearby towers |
+| Warden | Holds the line | Raises a shield wall that stops a wave briefly | Can't be silenced |
+| Bard | Strengthens towers | Plays a song that speeds up towers in an area | Speeds up nearby towers |
+| Alchemist | Changes the ground | Throws a flask that burns or freezes the path | Leaves burning or freezing puddles |
+| Necromancer | Turns the dark on itself | Raises fallen enemies to fight for you, but dims the Witchlight a little | Enemies it kills briefly fight for you |
+| Beekeeper | Chases what slips through | Releases a swarm that follows enemies | Sends bees after enemies that get past |
+
+Classes are outfits, tools and effects on top of the race's body, so any race can
+be any class.

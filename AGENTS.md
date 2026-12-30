@@ -18,7 +18,8 @@ project setup commit has to make them real. Update this section when it does.
 - Classic tower defense seen from above: enemies follow paths and players place
   towers. Players do not walk a character around the map.
 - RPG elements: the player picks a class and a race.
-- Races are humanoid animals (badger, fox, elk, bear, ...). Never humans.
+- Races are humanoid animals, never humans. Races and classes are listed in
+  `docs/design.md`.
 - Co-op: two players play together, upgrade towers together, and bind towers
   together into stronger ones. The game is also playable alone.
 - Graphics may be a bit cartoony, but spooky and polished. Nothing cheap.
@@ -31,7 +32,8 @@ Do not build on these as if they were decided. Ask first.
   and casts class spells where the player clicks.
 - How co-op connects two installed games: a small online server or one player
   hosting.
-- The concrete list of races, classes, towers and bindings.
+- Everything `docs/design.md` marks as suggested or proposed.
+- The concrete list of towers and bindings.
 
 ## Tech
 
@@ -62,6 +64,7 @@ Do not build on these as if they were decided. Ask first.
 | `src/net/` | Co-op connection and syncing |
 | `src/desktop/` | Electron main process and preload |
 | `assets/` | Models, textures, sound |
+| `docs/` | Game design |
 
 Rules that keep co-op possible without a rewrite:
 
