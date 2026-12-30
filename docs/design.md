@@ -8,6 +8,29 @@ gives spells and changes the towers its player helps to bind.
 All bonuses, spells and binding effects below are proposals and can still change.
 Spells also depend on how the character appears in a match, which is still open.
 
+## First version
+
+Decided: fox, bear and otter as races, and Witch, Hunter and Druid as classes. All
+other races and classes come later.
+
+Proposed for the rest of it:
+
+- One map: the glade at night, with one enemy path.
+- Playable alone and with a partner.
+- Three towers, which give three bindings:
+
+| Tower | What it does |
+|---|---|
+| Thorn | Slows and scratches enemies that come close |
+| Lantern | Burns enemies with light and reveals hidden ones |
+| Bell | Stuns enemies around it with each toll |
+
+| Binding | Result |
+|---|---|
+| Thorn + Lantern | A wall of burning brambles between the two towers |
+| Lantern + Bell | Each toll sends out a pulse of light that burns back the dark |
+| Thorn + Bell | Each toll makes thorns burst out of the path |
+
 ## Races
 
 Requested: badger, fox, elk, bear, otter, mouse, sparrow, caterpillar.
