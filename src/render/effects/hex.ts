@@ -6,7 +6,7 @@ import type { Sprite } from '../sprites';
 import { letters, outline, paintFrames } from './art';
 import { FLIGHT, send } from './casts';
 import type { HeadRoom, Sign } from './headroom';
-import { flash, groundLight, shockRing } from './hits';
+import { flash, groundLight, shockRing } from './flashes';
 import { clamp, createBlobs, easeOut, isLeft, type Layers, ring, TURN } from './shapes';
 import type { SpellShow } from './spells';
 import type { Stage } from './stage';

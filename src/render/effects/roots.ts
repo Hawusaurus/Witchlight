@@ -1,15 +1,14 @@
 import { createPath, distanceBetween, gladeMap, heroClasses, type SimulationState, type Spell } from '../../sim';
-import { colorCode, darker, EMPTY, glowCode, glowing } from '../palette';
-import type { Picture } from '../picture';
+import { colorCode, darker, glowCode, glowing } from '../palette';
 import { ENEMY_FEET, type Spot, spotOf, type Thing, TILE } from '../places';
-import type { Sprite } from '../sprites';
-import { letters, outline, paintFrames } from './art';
+import { flowers } from './art';
 import { FLIGHT, send } from './casts';
-import { flash, groundLight, shockRing } from './hits';
-import { arrowHead, clamp, easeOut, TURN } from './shapes';
+import { createGrip, type Grip, moveGrip } from './grips';
+import { flash, groundLight, shockRing } from './flashes';
+import { clamp, easeOut, TURN } from './shapes';
 import type { SpellShow } from './spells';
 import type { Stage } from './stage';
-import { type LivingVine, livingVineOf, SWAY_FRAMES, VINE_FRAMES } from './vines';
+import { drawArch, type LivingVine, livingVineOf, SWAY_FRAMES, VINE_FRAMES } from './vines';
 
 const RADIUS = heroClasses.druid.radius * TILE;
 /** How far out the roots of the rim stand, and how far from the middle of the path at most. In tiles. */
@@ -29,99 +28,16 @@ const tallRoots = [livingVineOf('spiral', 'root', BUDS), livingVineOf('hook', 'r
 const stub = livingVineOf('stub', 'root', BUDS);
 const path = createPath(gladeMap.path);
 
-const FLOWER = {
-  p: glowCode('pink', 0),
-  l: glowCode('pink', 1),
-  w: glowCode('plum', 4),
-  g: glowCode('gold', 1),
-};
-const flowers = [
-  letters(['.../.p./...', '..l../.lgl./..p..', '..l../.lwl./lwgwl/.lwp./..p..'], FLOWER, colorCode('blood', 0)),
-  letters(
-    ['...../..p../.....', '...l.../..wwl../..wgp../...p...', '..ww.../.wwlwl./.llgglp/.wlggwl/.lwllp./...pp..'],
-    FLOWER,
-    colorCode('blood', 0),
-  ),
-] as const;
-
-/** From dark to light. */
-const BARK = [colorCode('wood', 1), colorCode('wood', 2), colorCode('wood', 4)] as const;
-
-/** A root that comes out of the ground and dives back in. */
-const arch = paintFrames(35, 21, 5, (picture, frame) => {
-  const tall = [2, 5, 9, 12, 11][frame] ?? 0;
-  for (const [thick, shift, code] of [[3, 0, BARK[0]], [2.1, 0.7, BARK[1]], [0.8, 1.7, BARK[2]]] as const) {
-    for (let across = -10; across <= 10; across += 0.4) {
-      const up = Math.sqrt(1 - (across / 10.6) ** 2);
-      const wide = thick * (0.75 + 0.25 * up);
-      picture.ellipse(across - shift * 0.3, 2 - tall * up - shift, wide, wide, code);
-    }
-  }
-  if (frame > 2) {
-    arrowHead(picture, -8, -tall - 3, -2.1, 6, 2.2, colorCode('bone', 1));
-    arrowHead(picture, 6, -tall - 4, -1.2, 6, 2.2, colorCode('bone', 2));
-  }
-  outline(picture, colorCode('line', 0));
-  // What is below the ground is not seen.
-  picture.box(picture.left, 2, 35, 4, EMPTY);
-}, 5);
-
-/** `out` tells how far it is out of the ground, from 0 to 1. */
-function drawArch(picture: Picture, x: number, y: number, out: number): void {
-  for (const side of [-10, 10]) picture.ellipse(x + side, y + 1, 5, 2, colorCode('wood', 0));
-  picture.stamp(arch, Math.min(4, out * 5), x, y);
-}
-
 /** One root of the circle, and the pixel where it stands. */
 interface Root extends Thing {
   readonly x: number;
-}
-
-const COIL_FRAMES = 6;
-const FEET_WIDTH = 12;
-
-/** A root that winds around the feet of an enemy. Its front and its back are drawn on their own. */
-function coil(isFront: boolean): Sprite {
-  return paintFrames(37, 27, COIL_FRAMES, (picture, frame) => {
-    const reach = (frame + 1) / COIL_FRAMES;
-    for (const [grow, shift, code] of [[0, 0, BARK[0]], [-0.8, 0.5, BARK[1]], [-1.7, 0.9, BARK[2]]] as const) {
-      for (let share = 0; share <= reach; share += 0.006) {
-        const angle = 0.5 + share * TURN * 1.85;
-        if (Math.sin(angle) > -0.12 !== isFront) continue;
-        const wide = 2.9 * Math.max(0.3, 1 - share / reach) ** 0.45 + grow;
-        const [x, y] = [Math.cos(angle) * FEET_WIDTH * (1.08 - share * 0.2), 1 - share * 10 + Math.sin(angle) * 3.6];
-        if (wide > 0.3) picture.ellipse(x - shift * 0.6, y - shift, wide, wide, code);
-      }
-    }
-    outline(picture, colorCode('line', 0));
-    for (let spike = 1; spike < 7; spike += 1) {
-      const share = spike / 7;
-      const angle = 0.5 + share * TURN * 1.85;
-      if (share > reach - 0.1 || Math.sin(angle) > -0.12 !== isFront) continue;
-      const [x, y] = [Math.cos(angle) * FEET_WIDTH * (1.08 - share * 0.2), 1 - share * 10 + Math.sin(angle) * 3.6];
-      const side = Math.cos(angle) < 0 ? -1 : 1;
-      picture.box(x + side * 2, y - 3, 2, 2, colorCode('bone', 1));
-      picture.dot(x + side * 4, y - 4, colorCode('bone', 2));
-    }
-  }, 6);
-}
-const [coilFront, coilBack] = [coil(true), coil(false)];
-
-/** An enemy that is held by its feet. */
-interface Held {
-  readonly things: readonly Thing[];
-  x: number;
-  y: number;
-  /** From 0 to 1: how far the roots have come up around it. */
-  grown: number;
-  age: number;
 }
 
 /** A seed of light, and the roots that burst out of the ground where it lands. */
 export function castRoots(stage: Stage, from: Spot, spell: Spell): SpellShow {
   const spot = spotOf(spell);
   const [x, y] = [Math.round(spot.x), Math.round(spot.y + ENEMY_FEET)];
-  const held = new Map<number, Held>();
+  const held = new Map<number, Grip>();
   const roots: Root[] = [];
   let things: readonly Thing[] = roots;
   let [age, closing] = [0, 0];
@@ -161,7 +77,7 @@ export function castRoots(stage: Stage, from: Spot, spell: Spell): SpellShow {
           const out = Math.min(easeOut(clamp(own / 0.08)), 1 - clamp((own - STAY) / 0.12));
           if (out <= 0) continue;
           const way = 12 + index * STRIDE;
-          drawArch(picture, startX + stepX * way, startY + stepY * way + (index % 2 === 0 ? 2 : -2), out);
+          drawArch(picture, 'root', startX + stepX * way, startY + stepY * way + (index % 2 === 0 ? 2 : -2), out);
         }
       },
     });
@@ -204,7 +120,7 @@ export function castRoots(stage: Stage, from: Spot, spell: Spell): SpellShow {
       draw(picture) {
         const out = outOf(age - delay);
         if (out <= 0) return;
-        drawArch(picture, left, foot, out);
+        drawArch(picture, 'root', left, foot, out);
         const open = (age - delay - 0.7) * 9;
         if (blooms && open > 0 && closing === 0) picture.stamp(flowers[0], Math.min(2, open), left, foot - 9);
       },
@@ -242,37 +158,6 @@ export function castRoots(stage: Stage, from: Spot, spell: Spell): SpellShow {
     }
   }
 
-  function createHeld(): Held {
-    const drawCoil = (picture: Picture, sprite: Sprite): void => {
-      if (one.grown > 0) picture.stamp(sprite, Math.min(COIL_FRAMES - 1, one.grown * COIL_FRAMES), one.x, one.y);
-    };
-    const one: Held = {
-      things: [
-        {
-          get y() {
-            return one.y - 0.5;
-          },
-          draw: (picture) => drawCoil(picture, coilBack),
-        },
-        {
-          get y() {
-            return one.y + 0.5;
-          },
-          draw(picture) {
-            drawCoil(picture, coilFront);
-            const open = (one.age - 0.6) * 9;
-            if (open > 0 && one.grown >= 1) picture.stamp(flowers[1], Math.min(2, open), one.x + 7, one.y - 3);
-          },
-        },
-      ],
-      x: 0,
-      y: 0,
-      grown: 0,
-      age: 0,
-    };
-    return one;
-  }
-
   return {
     get isOver() {
       return closing >= SINK;
@@ -300,17 +185,15 @@ export function castRoots(stage: Stage, from: Spot, spell: Spell): SpellShow {
     update(seconds: number, { enemies }: SimulationState) {
       age += seconds;
       if (closing > 0) closing += seconds;
-      for (const enemy of enemies) {
-        if (closing > 0 || Math.hypot(enemy.x - spell.x, enemy.z - spell.z) > heroClasses.druid.radius) continue;
-        const known = held.get(enemy.id) ?? createHeld();
-        const place = stage.whereIs(enemy);
-        Object.assign(known, { x: place.x, y: place.y + ENEMY_FEET, age: known.age + seconds });
-        held.set(enemy.id, known);
-      }
-      for (const [id, one] of held) {
-        const isHeld = closing === 0 && enemies.some((enemy) => enemy.id === id);
-        one.grown = isHeld ? Math.min(1, one.grown + seconds / 0.14) : one.grown - seconds / 0.2;
-        if (one.grown <= 0) held.delete(id);
+      const caught = new Map(
+        enemies
+          .filter((enemy) => closing === 0 && Math.hypot(enemy.x - spell.x, enemy.z - spell.z) <= heroClasses.druid.radius)
+          .map((enemy) => [enemy.id, enemy]),
+      );
+      for (const id of caught.keys()) if (!held.has(id)) held.set(id, createGrip('root'));
+      for (const [id, grip] of held) {
+        moveGrip(stage, grip, caught.get(id), seconds);
+        if (grip.grown <= 0) held.delete(id);
       }
       if (closing === 0 && age > 0.5 && stage.often(7, seconds) > 0) {
         const angle = stage.between(0, TURN);

@@ -4,7 +4,7 @@ import type { Paint, Picture } from '../picture';
 import { ENEMY_CHEST, ENEMY_FEET, type Spot, spotOf } from '../places';
 import type { Sprites } from '../sprites';
 import { FLIGHT, send } from './casts';
-import { flash, groundLight, shockRing } from './hits';
+import { flash, groundLight, shockRing } from './flashes';
 import { arrowHead, clamp, createBlobs, easeOut, isLeft, type Layers, ring, TURN } from './shapes';
 import type { SpellShow } from './spells';
 import type { Stage } from './stage';

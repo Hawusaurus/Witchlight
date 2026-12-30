@@ -2,7 +2,7 @@ import type { Enemy } from '../../sim';
 import { colorCode, glowCode, glowing, lighter } from '../palette';
 import { ENEMY_CHEST, ENEMY_FEET, type Spot, spotOf } from '../places';
 import type { Sprites } from '../sprites';
-import { flash, shockRing } from './hits';
+import { flash, shockRing } from './flashes';
 import { clamp, createBlobs, easeOut, type Layers, star, TURN } from './shapes';
 import type { Stage } from './stage';
 

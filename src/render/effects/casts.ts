@@ -1,7 +1,7 @@
 import { glowCode, glowing, lighter } from '../palette';
 import type { Paint, Picture } from '../picture';
 import type { Spot } from '../places';
-import { flash } from './hits';
+import { flash } from './flashes';
 import type { ParticleKind } from './particles';
 import { arrowHead, brightStar, clamp, createBlobs, type Layers, TURN } from './shapes';
 import type { Stage } from './stage';

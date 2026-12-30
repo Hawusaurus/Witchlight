@@ -1,6 +1,7 @@
 import { colorCode, EMPTY, glowCode, type Ramp } from '../palette';
 import { createPicture, type Picture } from '../picture';
 import type { Sprite } from '../sprites';
+import { once } from './shapes';
 
 /** Paints the pixels around everything that is there already. */
 export function outline({ width, height, pixels }: Picture, code: number): void {
@@ -109,30 +110,83 @@ export const sleepLetters: readonly Sprite[] = [
   letters([rows], { z: glowCode('blue', 3) }, glowCode('blue', 0)),
 );
 
-export const CRESCENT_FRAMES = 16;
-const crescents = new Map<number, Sprite>();
+/** Everything that spins has this many pictures for one turn. */
+const SPIN_FRAMES = 16;
+const MOONLIGHT = { edge: glowCode('blue', 0), shade: glowCode('blue', 2), light: glowCode('blue', 3), white: glowCode('gold', 3) };
 
-/** A spinning crescent of this radius. */
-export function crescentOf(radius: number): Sprite {
-  const known = crescents.get(radius);
-  if (known) return known;
-  const [white, light, shade] = [glowCode('gold', 3), glowCode('blue', 3), glowCode('blue', 2)];
+/** Something round that spins. `codeAt` gives every pixel its colour, or undefined where there is nothing. */
+function spinner(
+  radius: number,
+  edge: number,
+  codeAt: (x: number, y: number, angle: number) => number | undefined,
+  finish?: (picture: Picture) => void,
+): Sprite {
   const size = 2 * radius + 5;
-  const sprite = paintFrames(size, size, CRESCENT_FRAMES, (picture, frame) => {
-    const angle = (frame / CRESCENT_FRAMES) * Math.PI * 2;
-    const [awayX, awayY] = [Math.cos(angle) * radius * 0.5, Math.sin(angle) * radius * 0.5];
+  return paintFrames(size, size, SPIN_FRAMES, (picture, frame) => {
+    const angle = (frame / SPIN_FRAMES) * Math.PI * 2;
     for (let y = -radius; y <= radius; y += 1) {
       for (let x = -radius; x <= radius; x += 1) {
-        const [far, bite] = [Math.hypot(x, y), Math.hypot(x - awayX, y - awayY)];
-        if (far > radius + 0.3 || bite < radius * 0.78) continue;
-        picture.dot(x, y, bite < radius * 0.78 + 1 ? shade : far > radius - 0.9 ? light : white);
+        const code = codeAt(x, y, angle);
+        if (code !== undefined) picture.dot(x, y, code);
       }
     }
-    outline(picture, glowCode('blue', 0));
+    outline(picture, edge);
+    finish?.(picture);
   });
-  crescents.set(radius, sprite);
-  return sprite;
 }
+
+/** A crescent of this radius. */
+export const crescentOf = once((radius: number): Sprite =>
+  spinner(radius, MOONLIGHT.edge, (x, y, angle) => {
+    const [awayX, awayY] = [Math.cos(angle) * radius * 0.5, Math.sin(angle) * radius * 0.5];
+    const [far, bite] = [Math.hypot(x, y), Math.hypot(x - awayX, y - awayY)];
+    if (far > radius + 0.3 || bite < radius * 0.78) return undefined;
+    return bite < radius * 0.78 + 1 ? MOONLIGHT.shade : far > radius - 0.9 ? MOONLIGHT.light : MOONLIGHT.white;
+  }),
+);
+
+/** Where something is on a wheel: how far out, and the share of the way from one of its arms to the next. */
+function onWheel(x: number, y: number, angle: number, arms: number): readonly [far: number, share: number] {
+  const turn = ((Math.atan2(y, x) - angle) / (Math.PI * 2)) * arms;
+  return [Math.hypot(x, y), turn - Math.floor(turn)];
+}
+
+/** A full moon with three curved blades around it. */
+export const wheelOf = once((radius: number): Sprite =>
+  spinner(radius, MOONLIGHT.edge, (x, y, angle) => {
+    // The further out, the more the blades lean back.
+    const [far, share] = onWheel(x, y, angle - (Math.hypot(x, y) / radius) * 1.1, 3);
+    const disc = radius * 0.44;
+    if (far <= disc - 1) return x + y > disc * 0.55 ? glowCode('gold', 1) : glowCode('gold', 2);
+    if (far <= disc) return MOONLIGHT.shade;
+    if (far > disc + (radius - disc) * (1 - share * 1.25)) return undefined;
+    return share < 0.24 ? MOONLIGHT.white : share < 0.5 ? MOONLIGHT.light : MOONLIGHT.shade;
+  }),
+);
+
+/** A little sun with a face. Only its rays turn. */
+export const littleSunOf = once((radius: number): Sprite => {
+  const disc = radius * 0.62;
+  return spinner(
+    radius,
+    glowCode('fox', 0),
+    (x, y, angle) => {
+      const [far, share] = onWheel(x, y, angle, 8);
+      if (far <= disc) return x + y < -disc * 0.5 ? glowCode('gold', 3) : x + y < disc * 0.75 ? glowCode('gold', 2) : glowCode('gold', 1);
+      if (far <= disc + 1) return glowCode('fox', 2);
+      return far <= disc + 1 + (radius - disc - 1) * (1 - Math.abs(share * 2 - 1)) ? glowCode('gold', 0) : undefined;
+    },
+    (picture) => {
+      const [face, cheek] = [glowCode('fox', 0), glowCode('fox', 3)];
+      for (const side of [-1, 1]) {
+        const x = side < 0 ? -3 : 2;
+        picture.box(x, -2, 1, 2, face);
+        picture.dot(x + side * 2, 1, cheek);
+      }
+      picture.box(-1, 1, 2, 1, face);
+    },
+  );
+});
 
 export const FLAME_FRAMES = 6;
 
@@ -166,3 +220,19 @@ function flame(
 const SUN_TONES = [glowCode('fox', 0), glowCode('fox', 2), glowCode('gold', 0), glowCode('gold', 2)] as const;
 /** From small to large. */
 export const flames: readonly Sprite[] = [flame(4, 7, SUN_TONES), flame(6, 12, SUN_TONES), flame(9, 17, SUN_TONES)];
+
+const FLOWER = {
+  p: glowCode('pink', 0),
+  l: glowCode('pink', 1),
+  w: glowCode('plum', 4),
+  g: glowCode('gold', 1),
+};
+/** Flowers that open, a small and a large one. */
+export const flowers = [
+  letters(['.../.p./...', '..l../.lgl./..p..', '..l../.lwl./lwgwl/.lwp./..p..'], FLOWER, colorCode('blood', 0)),
+  letters(
+    ['...../..p../.....', '...l.../..wwl../..wgp../...p...', '..ww.../.wwlwl./.llgglp/.wlggwl/.lwllp./...pp..'],
+    FLOWER,
+    colorCode('blood', 0),
+  ),
+] as const;

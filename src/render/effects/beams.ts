@@ -3,7 +3,9 @@ import { glowCode, glowing, lighter } from '../palette';
 import { ENEMY_CHEST, ENEMY_FEET, type Spot, spotOf, type TowerPlaces } from '../places';
 import { powerOf } from '../power';
 import { heartOf } from '../sprites';
-import { flash, groundLight, shockRing } from './hits';
+import { elementTones, flash, groundLight, shockRing, type Tones } from './flashes';
+import { sunHit } from './hits';
+import type { ShotKind } from './kinds';
 import type { ParticleKind } from './particles';
 import { brightStar, clamp, createBlobs, type Layers } from './shapes';
 import type { Stage } from './stage';
@@ -14,11 +16,13 @@ interface Beam {
   readonly layers: Layers;
   /** Two strands that wind around it. */
   readonly strands: number;
-  readonly flare: readonly [edge: number, body: number, core: number];
+  readonly flare: Tones;
   readonly loses: ParticleKind;
   /** How many of them per second. */
   readonly rate: number;
   readonly shake: number;
+  /** How much larger it gets with every further part of its element. */
+  readonly growth: number;
 }
 
 const DAY: Beam = {
@@ -30,10 +34,11 @@ const DAY: Beam = {
     [-1.6, glowCode('gold', 3)],
   ],
   strands: glowCode('gold', 0),
-  flare: [glowCode('fox', 1), glowCode('gold', 1), glowCode('gold', 3)],
+  flare: elementTones.sun,
   loses: 'spark',
   rate: 70,
   shake: 0,
+  growth: 0.24,
 };
 const NIGHT: Beam = {
   radius: 4.8,
@@ -45,10 +50,11 @@ const NIGHT: Beam = {
     [-1.7, glowCode('dusk', 0)],
   ],
   strands: glowCode('plum', 3),
-  flare: [glowCode('blue', 0), glowCode('blue', 3), glowCode('gold', 3)],
+  flare: elementTones.moon,
   loses: 'silverStar',
   rate: 32,
   shake: 2,
+  growth: 0.14,
 };
 
 const LIFE = 0.42;
@@ -61,34 +67,60 @@ function openingAt(age: number): number {
   return Math.max(0, 1.05 * (1 - ((age - 0.24) / (LIFE - 0.24)) ** 1.4));
 }
 
-/** A beam from the tower to its enemy, which it follows. */
-export function shootBeam(stage: Stage, places: TowerPlaces, tower: Tower, shot: Shot, target: Enemy | undefined): void {
-  const beam = shot.turn === 0 ? DAY : NIGHT;
-  const power = powerOf(tower, shot.turn === 0 ? 'sun' : 'moon');
+/** Pixels between two beams that leave at once. */
+const APART = 12;
+/** Seconds until a beam of day bursts, if it does. */
+const BURST_DELAY = 0.1;
+/** Waves of light that run through a large beam, per second. */
+const PULSES = 3.4;
+
+/** A beam from the tower to its enemy, which it follows. `place` tells which one of several it is that leave at once. */
+export function shootBeam(
+  stage: Stage,
+  places: TowerPlaces,
+  tower: Tower,
+  shot: Shot,
+  kind: ShotKind,
+  place: number,
+  target: Enemy | undefined,
+): void {
+  const { isMoon, parts, count = 1, splash = 0 } = kind;
+  const beam = isMoon ? NIGHT : DAY;
+  const power = powerOf(tower, isMoon ? 'moon' : 'sun');
+  const size = (1 + beam.growth * (parts - 1)) * (count > 1 ? 0.75 : 1);
   const [foot, heart] = [places.footOf(tower), heartOf(tower.kind)];
-  const from: Spot = { x: foot.x + heart.x, y: foot.y + heart.y };
   const landed = spotOf(shot);
-  const aim = (): Spot => {
+  /** Beams that leave at once run next to each other. */
+  const aside = (place - (count - 1) / 2) * APART;
+  const ends = (): readonly [from: Spot, to: Spot] => {
     const spot = target ? stage.whereIs(target) : landed;
-    return { x: spot.x, y: spot.y + ENEMY_CHEST };
+    const [fromX, fromY, toX, toY] = [foot.x + heart.x, foot.y + heart.y, spot.x, spot.y + ENEMY_CHEST];
+    const far = Math.max(1, Math.hypot(toX - fromX, toY - fromY));
+    const [acrossX, acrossY] = [(-(toY - fromY) / far) * aside, ((toX - fromX) / far) * aside];
+    return [
+      { x: fromX + acrossX, y: fromY + acrossY },
+      { x: toX + acrossX * 0.6, y: toY + acrossY * 0.6 },
+    ];
   };
 
   stage.play({
     layer: 'above',
     life: LIFE,
     draw(picture, _t, age) {
-      const { x: toX, y: toY } = aim();
+      const [from, { x: toX, y: toY }] = ends();
       const [wayX, wayY] = [toX - from.x, toY - from.y];
       const far = Math.max(1, Math.hypot(wayX, wayY));
       const [alongX, alongY] = [wayX / far, wayY / far];
       const open = openingAt(age);
-      picture.glow(toX, toY, 20 * open, 18 * open, glowing);
-      const wide = beam.radius * open * (1 + power * 0.45);
-      for (let way = 0; way <= far; way += 2) {
+      picture.glow(toX, toY, 20 * open * size, 18 * open * size, glowing);
+      const wide = beam.radius * size * open * (1 + power * (parts > 1 ? 0.3 : 0.45));
+      for (let way = 0; way <= far; way += Math.max(2, wide * 0.5)) {
         const wave = Math.sin(way * 0.3 - age * 62) * 0.55 + Math.sin(way * 0.13 + age * 40) * 0.45;
-        blobs.add(from.x + alongX * way, from.y + alongY * way, wide + wave * open);
+        const pulse = parts > 1 ? Math.max(0, Math.sin(way * 0.09 - age * PULSES * Math.PI * 2)) ** 6 * 0.45 * wide : 0;
+        blobs.add(from.x + alongX * way, from.y + alongY * way, wide + wave * open + pulse);
       }
-      blobs.add(from.x, from.y, wide * 1.7);
+      // The faces of large towers have to stay visible behind it.
+      blobs.add(from.x, from.y, wide * (parts > 1 ? 1.2 : 1.7));
       blobs.draw(picture, open < 0.45 ? beam.layers.slice(0, 3) : beam.layers);
       for (let way = 6; way <= far && open > 0.5; way += 1) {
         const turn = way * 0.2 - age * 34;
@@ -97,11 +129,11 @@ export function shootBeam(stage: Stage, places: TowerPlaces, tower: Tower, shot:
         const side = Math.sin(turn) * (wide + 2.5);
         picture.box(from.x + alongX * way - alongY * side, from.y + alongY * way + alongX * side, 2, 1, beam.strands);
       }
-      brightStar(picture, toX, toY, 8, (11 + power * 5) * open, Math.floor(age * 16) * (Math.PI / 4), beam.flare);
-      if (age < 0.09) brightStar(picture, from.x, from.y, 8, 12, 0.3, beam.flare);
+      brightStar(picture, toX, toY, 8, (11 + power * 5) * open * size, Math.floor(age * 16) * (Math.PI / 4), beam.flare);
+      if (age < 0.09) brightStar(picture, from.x, from.y, 8, 12 * size, 0.3, beam.flare);
     },
     update(seconds) {
-      const to = aim();
+      const [from, to] = ends();
       for (let left = stage.often(beam.rate * (1 + power), seconds); left > 0; left -= 1) {
         const share = stage.between(0, 1) ** 0.6;
         stage.throwOne(beam.loses, {
@@ -121,7 +153,7 @@ export function shootBeam(stage: Stage, places: TowerPlaces, tower: Tower, shot:
     life: LIFE,
     draw(picture, _t, age) {
       const open = openingAt(age);
-      const to = aim();
+      const [from, to] = ends();
       for (const share of [0.3, 0.65]) {
         const [x, y] = [from.x + (to.x - from.x) * share, foot.y + (to.y + 12 - foot.y) * share];
         picture.glow(x, y, 20 * open, 11 * open, lighter);
@@ -129,8 +161,13 @@ export function shootBeam(stage: Stage, places: TowerPlaces, tower: Tower, shot:
     },
   });
   const feet = { x: landed.x, y: landed.y + ENEMY_FEET };
-  groundLight(stage, feet, 26, LIFE);
-  flash(stage, aim(), 17 + power * 8, 8, beam.flare, 0.14);
-  shockRing(stage, feet, 24 + power * 10, 4, [beam.flare[0], beam.flare[1]], 0.3, 0.02);
+  const [, end] = ends();
+  if (splash > 0) {
+    stage.later(BURST_DELAY, () => sunHit(stage, kind, { chest: { x: landed.x, y: landed.y + ENEMY_CHEST }, feet }, power));
+  } else {
+    groundLight(stage, feet, 26 * size, LIFE);
+    shockRing(stage, feet, (24 + power * 10) * size, 4, [beam.flare[0], beam.flare[1]], 0.3, 0.02);
+  }
+  flash(stage, end, (17 + power * 8) * size, 8, beam.flare, 0.14);
   if (beam.shake > 0) stage.shake(beam.shake, 'tower');
 }

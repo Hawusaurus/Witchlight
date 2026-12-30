@@ -1,13 +1,12 @@
-import type { TowerKind } from '../../sim';
-import { darker, glowCode, glowing, lighter, muchLighter } from '../palette';
-import type { Paint } from '../picture';
-import type { Spot } from '../places';
-import type { ParticleKind } from './particles';
-import { brightStar, clamp, createBlobs, easeOut, type Layers, ring, TURN } from './shapes';
+import { darker, glowCode } from '../palette';
+import { type Spot, TILE } from '../places';
+import { flames } from './art';
+import { elementTones, flash, groundLight, shockRing } from './flashes';
+import type { ShotKind } from './kinds';
+import { clamp, createBlobs, easeOut, type Layers, TURN } from './shapes';
 import type { Stage } from './stage';
 
-const SUN = [glowCode('fox', 1), glowCode('gold', 1), glowCode('gold', 3)] as const;
-const MOON = [glowCode('blue', 0), glowCode('blue', 3), glowCode('gold', 3)] as const;
+const { sun: SUN, moon: MOON } = elementTones;
 
 const FIREBALL: Layers = [
   [1.2, glowCode('fox', 0)],
@@ -28,77 +27,6 @@ const blobs = createBlobs();
 export interface HitSpot {
   readonly chest: Spot;
   readonly feet: Spot;
-}
-
-/** A star that is large at once and gone right after. */
-export function flash(
-  stage: Stage,
-  { x, y }: Spot,
-  size: number,
-  rays: number,
-  tones: readonly [Paint, Paint, Paint],
-  life = 0.17,
-  delay = 0,
-): void {
-  stage.play({
-    layer: 'above',
-    life,
-    delay,
-    draw(picture, t) {
-      const large = t < 0.35 ? 0.75 + t * 0.7 : 1 - ((t - 0.35) / 0.65) ** 2;
-      brightStar(
-        picture,
-        x,
-        y,
-        rays,
-        size * large,
-        t < 0.35 ? 0 : TURN / rays,
-        t < 0.35 ? [tones[0], tones[2], tones[2]] : tones,
-      );
-    },
-  });
-}
-
-/** Lights up the ground for a moment. */
-export function groundLight(stage: Stage, { x, y }: Spot, radius: number, life: number, delay = 0): void {
-  stage.play({
-    layer: 'below',
-    life,
-    delay,
-    draw(picture, t) {
-      const size = radius * (1 - t ** 3);
-      picture.glow(x, y, size, size * 0.7, lighter);
-      if (t < 0.5) picture.glow(x, y, size * 0.6, size * 0.42, muchLighter);
-    },
-  });
-  stage.play({
-    layer: 'above',
-    life,
-    delay,
-    draw: (picture, t) => picture.glow(x, y - 8, radius * (1 - t ** 3), radius * 0.8 * (1 - t ** 3), glowing),
-  });
-}
-
-/** A ring that runs outwards over the ground and gets thinner. */
-export function shockRing(
-  stage: Stage,
-  { x, y }: Spot,
-  radius: number,
-  thickness: number,
-  tones: readonly [outer: Paint, inner: Paint],
-  life: number,
-  delay = 0,
-): void {
-  stage.play({
-    layer: 'below',
-    life,
-    delay,
-    draw(picture, t) {
-      const [size, thick] = [4 + (radius - 4) * easeOut(t), thickness * (1 - t)];
-      ring(picture, x, y, size + 1, Math.max(1, thick * 0.6), 0.7, tones[0]);
-      if (thick > 0.8) ring(picture, x, y, size, thick, 0.7, tones[1]);
-    },
-  });
 }
 
 /** Fire that bursts and burns away. */
@@ -167,7 +95,7 @@ function scorch(stage: Stage, { x, y }: Spot, radius: number, life: number): voi
 }
 
 /** A silver cut through the enemy, with a slight bow. */
-export function slash(stage: Stage, { x, y }: Spot, angle: number, length: number, width: number, delay = 0): void {
+function slash(stage: Stage, { x, y }: Spot, angle: number, length: number, width: number, delay = 0): void {
   const [dirX, dirY] = [Math.cos(angle), Math.sin(angle)];
   const bow = length * 0.22;
   stage.play({
@@ -193,69 +121,187 @@ export function slash(stage: Stage, { x, y }: Spot, angle: number, length: numbe
 
 interface SunHit {
   readonly flash: number;
+  readonly flashLife: number;
   readonly rays: number;
   readonly fire: number;
   readonly fireLife: number;
   readonly sparks: number;
   readonly embers: number;
+  /** Pixels per second at most. */
+  readonly sparkSpeed: number;
+  readonly emberSpeed: number;
   readonly light: number;
+  /** Long rays, burnt grass and flames that run outwards, for what bursts. */
+  readonly beams: number;
+  readonly scorch: number;
+  readonly flames: number;
 }
-const sunHits: Partial<Record<TowerKind, SunHit>> = {
-  lantern: { flash: 14, rays: 8, fire: 9, fireLife: 0.3, sparks: 8, embers: 3, light: 24 },
-  'midsummer-lamp': { flash: 26, rays: 12, fire: 17, fireLife: 0.42, sparks: 16, embers: 12, light: 42 },
+const SMALL_SUN: SunHit = {
+  flash: 14,
+  flashLife: 0.16,
+  rays: 8,
+  fire: 9,
+  fireLife: 0.3,
+  sparks: 8,
+  embers: 3,
+  sparkSpeed: 90,
+  emberSpeed: 40,
+  light: 24,
+  beams: 0,
+  scorch: 0,
+  flames: 0,
 };
+const SUN_BURST: SunHit = {
+  flash: 26,
+  flashLife: 0.2,
+  rays: 12,
+  fire: 17,
+  fireLife: 0.42,
+  sparks: 16,
+  embers: 12,
+  sparkSpeed: 130,
+  emberSpeed: 80,
+  light: 42,
+  beams: 40,
+  scorch: 20,
+  flames: 0,
+};
+/** For the little suns. */
+const SUN_FALL: SunHit = {
+  flash: 32,
+  flashLife: 0.24,
+  rays: 14,
+  fire: 18,
+  fireLife: 0.46,
+  sparks: 22,
+  embers: 16,
+  sparkSpeed: 170,
+  emberSpeed: 110,
+  light: 58,
+  beams: 56,
+  scorch: 34,
+  flames: 13,
+};
+/** The splash that the burst is drawn for, in tiles, and the one from which on whole suns fall. */
+const BURST_SPLASH = 1.5;
+const FALL_SPLASH = 2;
+/** Pixels that the ring runs for every tile of the splash. */
+const RING_REACH = 22;
 
 /** Light turns into fire where it hits. `power` comes from upgrades. */
-export function sunHit(stage: Stage, kind: TowerKind, { chest, feet }: HitSpot, power: number): void {
-  const hit = sunHits[kind];
-  if (!hit) return;
-  const isBig = kind === 'midsummer-lamp';
-  const size = 1 + power * 0.4;
+export function sunHit(stage: Stage, { splash = 0, size: tower }: ShotKind, { chest, feet }: HitSpot, power: number): void {
+  const hit = splash >= FALL_SPLASH ? SUN_FALL : splash > 0 ? SUN_BURST : SMALL_SUN;
+  const size = (splash === 0 ? tower : splash >= FALL_SPLASH ? 1 : 0.4 + (0.6 * splash) / BURST_SPLASH) * (1 + power * 0.4);
   groundLight(stage, feet, hit.light * size, hit.fireLife + 0.1);
   fireball(stage, chest, hit.fire * size, hit.fireLife);
-  flash(stage, chest, hit.flash * size, hit.rays, SUN, isBig ? 0.2 : 0.16);
+  flash(stage, chest, hit.flash * size, hit.rays, SUN, hit.flashLife);
   const height = feet.y - chest.y;
   stage.spray({ ...feet, height }, {
     kind: 'spark',
     count: Math.round(hit.sparks * (1 + power)),
-    speed: [40, isBig ? 130 : 90],
+    speed: [40, hit.sparkSpeed],
     rise: [50, 140],
     life: [0.4, 0.75],
   });
   stage.spray({ ...feet, height }, {
     kind: 'ember',
     count: Math.round(hit.embers * (1 + power)),
-    speed: [15, isBig ? 80 : 40],
+    speed: [15, hit.emberSpeed],
     rise: [20, 70],
     life: [0.5, 1.1],
     spread: 4,
   });
-  if (!isBig) return;
-  shockRing(stage, feet, 33 * size, 6, [SUN[0], SUN[1]], 0.36, 0.03);
-  sunRays(stage, chest, 12, 40 * size, 0.3);
-  scorch(stage, feet, 20 * size, 1.5);
-  stage.shake(1.6, 'tower');
+  if (splash === 0) return;
+  shockRing(stage, feet, splash * RING_REACH * (1 + power * 0.4), 6, [SUN[0], SUN[1]], hit.fireLife * 0.86, 0.03);
+  sunRays(stage, chest, 12, hit.beams * size, 0.3);
+  scorch(stage, feet, hit.scorch * size, 1.5);
+  if (hit.flames > 0) ringOfFire(stage, feet, splash * TILE * 1.2 * size, hit.flames);
+  stage.shake(hit.flames > 0 ? 2 : 1.6, 'tower');
 }
 
+/** Sparks for one more hit at a place where the same tower has just set off its fire. */
+export function sparksOnly(stage: Stage, { chest, feet }: HitSpot): void {
+  stage.spray({ ...feet, height: feet.y - chest.y }, { kind: 'spark', count: 6, speed: [60, 150], rise: [60, 150], life: [0.4, 0.7] });
+}
+
+/** Flames that run outwards over the ground until they burn down. */
+function ringOfFire(stage: Stage, { x, y }: Spot, radius: number, count: number): void {
+  const [turn, LIFE] = [stage.between(0, TURN), 0.78];
+  const flame = flames[2];
+  if (!flame) return;
+  // Half of them stand behind the enemies in the middle.
+  for (const side of [-1, 1]) {
+    stage.play({
+      layer: 'among',
+      y: y + side * radius * 0.45,
+      life: LIFE,
+      delay: 0.06,
+      draw(picture, t, age) {
+        const [way, tall] = [radius * (0.3 + 0.7 * easeOut(clamp(t * 1.5))), Math.min(1.1, 0.5 + t * 4) * (1 - t ** 3)];
+        for (let index = 0; index < count; index += 1) {
+          const angle = turn + (index / count) * TURN;
+          const down = Math.sin(angle);
+          if (down >= 0 !== side > 0) continue;
+          picture.stamp(flame, age * 15 + index * 2.3, x + Math.cos(angle) * way, y + down * way * 0.7, {
+            stretch: [1, tall],
+            mirrored: index % 2 === 0,
+          });
+        }
+      },
+    });
+  }
+}
+
+interface MoonHit {
+  readonly light: number;
+  readonly cuts: number;
+  readonly length: number;
+  readonly width: number;
+  readonly flash: number;
+  readonly stars: number;
+  /** How fast the stars fly, at least and at most. */
+  readonly speed: readonly [number, number];
+  /** Radius of the ring on the ground. */
+  readonly ring: number;
+}
+/** By how many parts of the Moon the tower has. */
+const MOON_HITS: readonly MoonHit[] = [
+  { light: 18, cuts: 1, length: 38, width: 3, flash: 8, stars: 5, speed: [70, 100], ring: 0 },
+  { light: 32, cuts: 2, length: 58, width: 4.6, flash: 16, stars: 10, speed: [140, 155], ring: 30 },
+  // Blades that jump on cut only once, so that everyone sees where they go.
+  { light: 36, cuts: 1, length: 58, width: 4.8, flash: 15, stars: 12, speed: [140, 160], ring: 34 },
+  { light: 44, cuts: 1, length: 74, width: 6, flash: 19, stars: 16, speed: [150, 175], ring: 46 },
+];
+/** What is left of it after a jump. */
+const JUMP_HIT: MoonHit = { light: 22, cuts: 1, length: 40, width: 3.6, flash: 10, stars: 5, speed: [90, 120], ring: 0 };
+const CUT_PAUSE = 0.08;
+
 /** Moonlight cuts. `strength` grows from 0 to 1 during the night, and by up to 1 more with upgrades. */
-export function moonHit(stage: Stage, kind: TowerKind, { chest, feet }: HitSpot, strength: number): void {
-  const isBig = kind === 'half-moon';
-  const size = 1 + strength * 0.3;
+export function moonHit(
+  stage: Stage,
+  { parts, size: tower }: ShotKind,
+  { chest, feet }: HitSpot,
+  strength: number,
+  isJump: boolean,
+): void {
+  const hit = isJump ? JUMP_HIT : MOON_HITS[parts - 1];
+  if (!hit) return;
+  const size = (1 + strength * (parts > 2 ? 0.18 : 0.3)) * (parts === 1 ? tower : 1);
   const angle = stage.between(-0.95, -0.6);
-  groundLight(stage, feet, (isBig ? 32 : 18) * size, 0.3);
-  slash(stage, chest, angle, (isBig ? 58 : 38) * size, (isBig ? 4.6 : 3) * size);
-  if (isBig) slash(stage, chest, Math.PI - angle, 58 * size, 4.6 * size, 0.08);
-  flash(stage, chest, (isBig ? 16 : 8) * size, 4, MOON, 0.16, isBig ? 0.17 : 0.09);
-  const height = feet.y - chest.y;
-  const star: ParticleKind = 'silverStar';
-  stage.spray({ ...feet, height }, {
-    kind: star,
-    count: isBig ? 10 : 5,
-    speed: isBig ? [140, 155] : [70, 100],
+  groundLight(stage, feet, hit.light * size, 0.3);
+  // The second one crosses the first.
+  [angle, Math.PI - angle].slice(0, hit.cuts).forEach((cut, index) => {
+    slash(stage, chest, cut, hit.length * size, hit.width * size, index * CUT_PAUSE);
+  });
+  flash(stage, chest, hit.flash * size, 4, MOON, 0.16, 0.01 + hit.cuts * CUT_PAUSE);
+  stage.spray({ ...feet, height: feet.y - chest.y }, {
+    kind: 'silverStar',
+    count: hit.stars,
+    speed: hit.speed,
     life: [0.4, 0.6],
     spread: 5,
   });
-  if (!isBig) return;
-  shockRing(stage, feet, 30 * size, 4, [MOON[0], MOON[1]], 0.32, 0.06);
+  if (hit.ring === 0) return;
+  shockRing(stage, feet, hit.ring * size, 4, [MOON[0], MOON[1]], 0.32, 0.06);
   stage.shake(1.4, 'tower');
 }

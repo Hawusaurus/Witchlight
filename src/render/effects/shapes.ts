@@ -4,6 +4,18 @@ export const TURN = Math.PI * 2;
 export const easeOut = (t: number): number => 1 - (1 - t) ** 3;
 export const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
+/** Works something out only once for every key. */
+export function once<Key, Value>(make: (key: Key) => Value): (key: Key) => Value {
+  const known = new Map<Key, Value>();
+  return (key) => {
+    const old = known.get(key);
+    if (old !== undefined) return old;
+    const value = make(key);
+    known.set(key, value);
+    return value;
+  };
+}
+
 /** The order in which the dots of a square of 4x4 go when something fades. */
 const PATTERN = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 /** Whether a dot is still there when only this share of all dots is left. */
@@ -21,20 +33,22 @@ export interface Blobs {
 }
 
 export function createBlobs(): Blobs {
-  const blobs: { x: number; y: number; radius: number }[] = [];
+  // Hundreds of them for every picture, so nothing new is made for each.
+  const blobs: number[] = [];
   let count = 0;
   return {
     add(x, y, radius) {
-      const blob = (blobs[count] ??= { x, y, radius });
-      Object.assign(blob, { x, y, radius });
-      count += 1;
+      if (radius <= 0) return;
+      blobs[count] = x;
+      blobs[count + 1] = y;
+      blobs[count + 2] = radius;
+      count += 3;
     },
     draw(picture, layers, soft = false) {
       for (const [grow, paint] of layers) {
-        for (let index = 0; index < count; index += 1) {
-          const { x = 0, y = 0, radius = 0 } = blobs[index] ?? {};
-          const size = radius + grow;
-          if (radius <= 0 || size <= 0.4) continue;
+        for (let index = 0; index < count; index += 3) {
+          const [x, y, size] = [blobs[index] ?? 0, blobs[index + 1] ?? 0, (blobs[index + 2] ?? 0) + grow];
+          if (size <= 0.4) continue;
           if (soft) picture.glow(x, y, size, size, paint);
           else picture.ellipse(x, y, Math.max(0.6, size), Math.max(0.6, size), paint);
         }
@@ -99,16 +113,23 @@ export function star(
 function fillCorners(picture: Picture, corners: number, top: number, bottom: number, paint: Paint): void {
   for (let line = Math.floor(top); line <= bottom; line += 1) {
     const middle = line + 0.5;
-    crossings.length = 0;
+    let count = 0;
+    let [ax, ay] = [cornersX[corners - 1] ?? 0, cornersY[corners - 1] ?? 0];
     for (let corner = 0; corner < corners; corner += 1) {
-      const next = (corner + 1) % corners;
-      const [ax = 0, ay = 0, bx = 0, by = 0] = [cornersX[corner], cornersY[corner], cornersX[next], cornersY[next]];
-      if (ay > middle !== by > middle) crossings.push(ax + ((middle - ay) / (by - ay)) * (bx - ax));
+      const [bx, by] = [cornersX[corner] ?? 0, cornersY[corner] ?? 0];
+      if (ay > middle !== by > middle) {
+        const crossing = ax + ((middle - ay) / (by - ay)) * (bx - ax);
+        // They are few, so each one goes straight to its place from left to right.
+        let place = count;
+        for (; place > 0 && (crossings[place - 1] ?? 0) > crossing; place -= 1) crossings[place] = crossings[place - 1] ?? 0;
+        crossings[place] = crossing;
+        count += 1;
+      }
+      [ax, ay] = [bx, by];
     }
-    crossings.sort((a, b) => a - b);
-    for (let index = 0; index + 1 < crossings.length; index += 2) {
-      const [from = 0, to = 0] = [crossings[index], crossings[index + 1]];
-      picture.box(from, line, to - from, 1, paint);
+    for (let index = 0; index + 1 < count; index += 2) {
+      const from = crossings[index] ?? 0;
+      picture.box(from, line, (crossings[index + 1] ?? 0) - from, 1, paint);
     }
   }
 }

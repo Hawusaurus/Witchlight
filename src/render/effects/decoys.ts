@@ -6,7 +6,7 @@ import { ENEMY_FEET, spotOf, type Thing } from '../places';
 import type { Sprites } from '../sprites';
 import { letters } from './art';
 import type { HeadRoom, Sign } from './headroom';
-import { flash } from './hits';
+import { flash } from './flashes';
 import { clamp, createBlobs, easeOut, type Layers, TURN } from './shapes';
 import type { Stage } from './stage';
 

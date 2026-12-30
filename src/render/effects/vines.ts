@@ -1,9 +1,11 @@
-import { colorCode, glowCode } from '../palette';
+import type { TowerKind } from '../../sim';
+import { colorCode, EMPTY, glowCode } from '../palette';
 import type { Picture } from '../picture';
 import type { Spot } from '../places';
 import type { Sprite } from '../sprites';
 import { letters, outline, paintFrames } from './art';
-import { arrowHead } from './shapes';
+import { countOf } from './kinds';
+import { arrowHead, once, TURN } from './shapes';
 
 /** A vine that grows out of the ground along a curve. */
 interface Shape {
@@ -21,6 +23,8 @@ interface Shape {
   readonly spikes: number;
   /** Its thorns are short and thick. */
   readonly stout?: boolean;
+  /** All of its thorns are on the side that it bends to, like the teeth of a jaw. */
+  readonly bites?: boolean;
   readonly rose?: boolean;
 }
 
@@ -34,6 +38,9 @@ const shapes = {
   stub: { length: 16, radius: 4, lean: -0.6, turn: 1.3, curl: 0, tip: 0.34, spikes: 0, stout: true },
   hook: { length: 26, radius: 4.6, lean: -0.75, turn: 1.9, curl: 0.9, tip: 0.22, spikes: 2, stout: true },
   spiral: { length: 36, radius: 4.6, lean: -0.9, turn: 1.4, curl: 4.8, tip: 0.06, spikes: 3, stout: true },
+  /** One half of a mouth that closes over an enemy. */
+  jaw: { length: 46, radius: 5, lean: -0.75, turn: 1.5, curl: 1.2, tip: 0.14, spikes: 4, stout: true, bites: true },
+  fang: { length: 20, radius: 4.4, lean: -0.35, turn: 1.1, curl: 0, tip: 0.5, spikes: 0 },
 } as const satisfies Record<string, Shape>;
 
 export type VineShape = keyof typeof shapes;
@@ -72,6 +79,24 @@ const tones = {
     tip: glowCode('gold', 3),
     tipShade: glowCode('plum', 4),
   },
+  /** Of all three elements. */
+  twilight: {
+    edge: glowCode('dusk', 0),
+    dark: glowCode('plum', 0),
+    body: glowCode('plum', 1),
+    light: glowCode('pink', 0),
+    tip: glowCode('gold', 2),
+    tipShade: glowCode('gold', 0),
+  },
+  /** Old wood with moss on it. */
+  mossy: {
+    edge: colorCode('line', 0),
+    dark: colorCode('wood', 0),
+    body: colorCode('wood', 2),
+    light: colorCode('grass', 4),
+    tip: colorCode('bone', 2),
+    tipShade: colorCode('bone', 1),
+  },
   root: {
     edge: colorCode('line', 0),
     dark: colorCode('wood', 1),
@@ -83,6 +108,14 @@ const tones = {
 } as const satisfies Record<string, Tones>;
 
 export type VineTones = keyof typeof tones;
+
+/** The colours of the vines of a tower. The other elements in it change them. */
+export function coatOf(kind: TowerKind): VineTones {
+  const [suns, natures, moons] = [countOf(kind, 'sun'), countOf(kind, 'nature'), countOf(kind, 'moon')];
+  if (suns > 0) return moons > 0 ? 'twilight' : 'charred';
+  if (moons > 0) return 'moonlit';
+  return natures > 3 ? 'mossy' : 'green';
+}
 
 const ROSE_COLORS = { d: colorCode('plum', 1), m: colorCode('plum', 2), l: colorCode('plum', 3), h: colorCode('plum', 4) };
 const rose = letters(
@@ -109,7 +142,7 @@ interface VineSpot {
 
 /** `bend` leans it to the side, more and more towards its end. Returns the places it runs through. */
 function drawVine(picture: Picture, shape: Shape, colors: Tones, grown: number, bend = 0): readonly VineSpot[] {
-  const { length, radius, lean, turn, curl, tip, spikes, stout, rose: hasRose } = shape;
+  const { length, radius, lean, turn, curl, tip, spikes, stout, bites, rose: hasRose } = shape;
   const reach = length * grown;
   const spots: VineSpot[] = [];
   let [x, y] = [0, 1];
@@ -140,7 +173,7 @@ function drawVine(picture: Picture, shape: Shape, colors: Tones, grown: number, 
   for (let spike = 1; spike <= spikes; spike += 1) {
     const spot = spots.find(({ share }) => share >= (spike - 0.3) / (spikes + 0.6));
     if (!spot || spot.size < 1.2) continue;
-    const side = spike % 2 === 0 ? 1 : -1;
+    const side = bites || spike % 2 === 0 ? 1 : -1;
     const [outX, outY] = [Math.cos(spot.angle) * side, Math.sin(spot.angle) * side - 0.35];
     const [x, y] = [spot.x + outX * spot.size, spot.y + outY * spot.size];
     if (stout) {
@@ -158,20 +191,15 @@ function drawVine(picture: Picture, shape: Shape, colors: Tones, grown: number, 
   return spots;
 }
 
-const grownVines = new Map<string, Sprite>();
-
-/** A vine in all steps of its growth. */
-export function vineOf(shape: VineShape, color: VineTones): Sprite {
-  const key = `${shape} ${color}`;
-  const known = grownVines.get(key);
-  if (known) return known;
+const grownVines = once((key: `${VineShape} ${VineTones}`): Sprite => {
+  const [shape, color] = key.split(' ') as [VineShape, VineTones];
   const { length } = shapes[shape];
-  const sprite = paintFrames(Math.round(length * 1.5) + 14, length + 12, VINE_FRAMES, (picture, frame) => {
+  return paintFrames(Math.round(length * 1.5) + 14, length + 12, VINE_FRAMES, (picture, frame) => {
     drawVine(picture, shapes[shape], tones[color], (frame + 1) / VINE_FRAMES);
   }, 4);
-  grownVines.set(key, sprite);
-  return sprite;
-}
+});
+/** A vine in all steps of its growth. */
+export const vineOf = (shape: VineShape, color: VineTones): Sprite => grownVines(`${shape} ${color}`);
 
 /** A vine that goes on moving after it has grown, and the places on it where something can bloom. */
 export interface LivingVine {
@@ -205,13 +233,8 @@ export function livingVineOf(shape: VineShape, color: VineTones, shares: readonl
 }
 
 /** A piece of vine that comes out of the ground and goes back in. */
-export const humps = {
-  green: hump(tones.green),
-  charred: hump(tones.charred),
-  moonlit: hump(tones.moonlit),
-} as const;
-
-function hump({ edge, dark, body, light, tip }: Tones): Sprite {
+export const humpOf = once((color: VineTones): Sprite => {
+  const { edge, dark, body, light, tip } = tones[color];
   return paintFrames(19, 14, 4, (picture, frame) => {
     const tall = [2, 5, 7.5, 6.5][frame] ?? 0;
     for (const [thick, code] of [[2.2, dark], [1.4, body]] as const) {
@@ -222,6 +245,67 @@ function hump({ edge, dark, body, light, tip }: Tones): Sprite {
     for (const across of [-3, -1, 0, 1]) picture.dot(across, -tall, light);
     outline(picture, edge);
     picture.box(-1, -tall - 4, 1, 2, tip);
-    picture.box(picture.left, 1, 19, 4, 255);
+    picture.box(picture.left, 1, 19, 4, EMPTY);
   }, 4);
+});
+
+/** A thick root that comes out of the ground and dives back in. */
+const archOf = once((color: VineTones): Sprite => {
+  const { edge, dark, body, light, tip, tipShade } = tones[color];
+  return paintFrames(35, 21, 5, (picture, frame) => {
+    const tall = [2, 5, 9, 12, 11][frame] ?? 0;
+    for (const [thick, shift, code] of [[3, 0, dark], [2.1, 0.7, body], [0.8, 1.7, light]] as const) {
+      for (let across = -10; across <= 10; across += 0.4) {
+        const up = Math.sqrt(1 - (across / 10.6) ** 2);
+        const wide = thick * (0.75 + 0.25 * up);
+        picture.ellipse(across - shift * 0.3, 2 - tall * up - shift, wide, wide, code);
+      }
+    }
+    if (frame > 2) {
+      arrowHead(picture, -8, -tall - 3, -2.1, 6, 2.2, tipShade);
+      arrowHead(picture, 6, -tall - 4, -1.2, 6, 2.2, tip);
+    }
+    outline(picture, edge);
+    // What is below the ground is not seen.
+    picture.box(picture.left, 2, 35, 4, EMPTY);
+  }, 5);
+});
+
+/** `out` tells how far it is out of the ground, from 0 to 1. */
+export function drawArch(picture: Picture, color: VineTones, x: number, y: number, out: number): void {
+  for (const side of [-10, 10]) picture.ellipse(x + side, y + 1, 5, 2, colorCode('wood', 0));
+  picture.stamp(archOf(color), Math.min(4, out * 5), x, y);
 }
+
+export const COIL_FRAMES = 6;
+const FEET_WIDTH = 12;
+
+/** A vine that winds around the feet of an enemy. Its front and its back are drawn on their own. */
+export const coilOf = once((color: VineTones): { readonly front: Sprite; readonly back: Sprite } => {
+  const { edge, dark, body, light, tip, tipShade } = tones[color];
+  const spotAt = (share: number): readonly [x: number, y: number, isFront: boolean] => {
+    const angle = 0.5 + share * TURN * 1.85;
+    const x = Math.cos(angle) * FEET_WIDTH * (1.08 - share * 0.2);
+    return [x, 1 - share * 10 + Math.sin(angle) * 3.6, Math.sin(angle) > -0.12];
+  };
+  const half = (wantsFront: boolean): Sprite =>
+    paintFrames(37, 27, COIL_FRAMES, (picture, frame) => {
+      const reach = (frame + 1) / COIL_FRAMES;
+      for (const [grow, shift, code] of [[0, 0, dark], [-0.8, 0.5, body], [-1.7, 0.9, light]] as const) {
+        for (let share = 0; share <= reach; share += 0.006) {
+          const [x, y, isFront] = spotAt(share);
+          const wide = 2.9 * Math.max(0.3, 1 - share / reach) ** 0.45 + grow;
+          if (isFront === wantsFront && wide > 0.3) picture.ellipse(x - shift * 0.6, y - shift, wide, wide, code);
+        }
+      }
+      outline(picture, edge);
+      for (let spike = 1; spike < 7; spike += 1) {
+        const [x, y, isFront] = spotAt(spike / 7);
+        if (spike / 7 > reach - 0.1 || isFront !== wantsFront) continue;
+        const side = x < 0 ? -1 : 1;
+        picture.box(x + side * 2, y - 3, 2, 2, tipShade);
+        picture.dot(x + side * 4, y - 4, tip);
+      }
+    }, 6);
+  return { front: half(true), back: half(false) };
+});
