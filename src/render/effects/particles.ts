@@ -73,6 +73,7 @@ const looks = {
   plumStar: twinkling(stars.plum, 2),
   leaf: { gravity: 90, drag: 2.6, sway: 4, bounce: 0, shape: { type: 'flutter', sprite: bits.leaf } },
   petal: { gravity: 60, drag: 2.6, sway: 5, bounce: 0, shape: { type: 'flutter', sprite: bits.petal } },
+  blossom: { gravity: 40, drag: 2.6, sway: 6, bounce: 0, shape: { type: 'flutter', sprite: bits.pinkPetal } },
   windLeaf: { gravity: 5, drag: 0, sway: 6, shape: { type: 'flutter', sprite: bits.windLeaf } },
   windAutumnLeaf: { gravity: 5, drag: 0, sway: 6, shape: { type: 'flutter', sprite: bits.autumnLeaf } },
   goldPetal: { gravity: 3, drag: 0, sway: 7, shape: { type: 'flutter', sprite: bits.goldPetal } },

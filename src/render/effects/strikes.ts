@@ -7,7 +7,7 @@ import type { Sprite } from '../sprites';
 import { FLAME_FRAMES, flames } from './art';
 import { clamp, easeOut } from './shapes';
 import type { Spray, Stage } from './stage';
-import { humps, VINE_FRAMES, type VineShape, vineOf, type VineTones } from './vines';
+import { humps, VINE_FRAMES, type VineShape, vineOf } from './vines';
 
 /** One vine of the group that comes up under an enemy. Its spot is counted from the feet of the enemy. */
 interface Sprout {
@@ -19,7 +19,7 @@ interface Sprout {
 }
 
 interface Strike {
-  readonly tones: VineTones;
+  readonly tones: keyof typeof humps;
   readonly sprouts: readonly Sprout[];
   /** Seconds that the vines stay up. */
   readonly stay: number;

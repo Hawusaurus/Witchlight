@@ -1,7 +1,9 @@
 import { colorCode, glowCode } from '../palette';
 import type { Picture } from '../picture';
+import type { Spot } from '../places';
 import type { Sprite } from '../sprites';
 import { letters, outline, paintFrames } from './art';
+import { arrowHead } from './shapes';
 
 /** A vine that grows out of the ground along a curve. */
 interface Shape {
@@ -17,6 +19,8 @@ interface Shape {
   readonly tip: number;
   /** Small thorns along its sides. */
   readonly spikes: number;
+  /** Its thorns are short and thick. */
+  readonly stout?: boolean;
   readonly rose?: boolean;
 }
 
@@ -26,6 +30,10 @@ const shapes = {
   bigClaw: { length: 25, radius: 4.2, lean: -0.55, turn: 1.15, curl: 0, tip: 0.42, spikes: 2 },
   tendril: { length: 31, radius: 2.7, lean: -0.55, turn: 0.7, curl: 3.4, tip: 0.1, spikes: 3 },
   roseVine: { length: 46, radius: 3.6, lean: -0.6, turn: 0.8, curl: 2.6, tip: 0, spikes: 5, rose: true },
+  /** The roots of a druid are stouter than the thorns of a tower. */
+  stub: { length: 16, radius: 4, lean: -0.6, turn: 1.3, curl: 0, tip: 0.34, spikes: 0, stout: true },
+  hook: { length: 26, radius: 4.6, lean: -0.75, turn: 1.9, curl: 0.9, tip: 0.22, spikes: 2, stout: true },
+  spiral: { length: 36, radius: 4.6, lean: -0.9, turn: 1.4, curl: 4.8, tip: 0.06, spikes: 3, stout: true },
 } as const satisfies Record<string, Shape>;
 
 export type VineShape = keyof typeof shapes;
@@ -64,6 +72,14 @@ const tones = {
     tip: glowCode('gold', 3),
     tipShade: glowCode('plum', 4),
   },
+  root: {
+    edge: colorCode('line', 0),
+    dark: colorCode('wood', 1),
+    body: colorCode('wood', 2),
+    light: colorCode('wood', 4),
+    tip: colorCode('bone', 2),
+    tipShade: colorCode('bone', 1),
+  },
 } as const satisfies Record<string, Tones>;
 
 export type VineTones = keyof typeof tones;
@@ -81,14 +97,25 @@ const rose = letters(
 
 export const VINE_FRAMES = 8;
 
-function drawVine(picture: Picture, shape: Shape, colors: Tones, grown: number): void {
-  const { length, radius, lean, turn, curl, tip, spikes, rose: hasRose } = shape;
+/** A place on a vine. */
+interface VineSpot {
+  readonly x: number;
+  readonly y: number;
+  readonly size: number;
+  readonly angle: number;
+  /** Share of its length. */
+  readonly share: number;
+}
+
+/** `bend` leans it to the side, more and more towards its end. Returns the places it runs through. */
+function drawVine(picture: Picture, shape: Shape, colors: Tones, grown: number, bend = 0): readonly VineSpot[] {
+  const { length, radius, lean, turn, curl, tip, spikes, stout, rose: hasRose } = shape;
   const reach = length * grown;
-  const spots: { x: number; y: number; size: number; angle: number; share: number }[] = [];
+  const spots: VineSpot[] = [];
   let [x, y] = [0, 1];
   for (let way = 0; way <= reach; way += 0.5) {
     const share = way / length;
-    const angle = lean + turn * share + curl * share ** 3;
+    const angle = lean + turn * share + curl * share ** 3 + bend * share;
     // The tip is always thin, however far it has grown.
     const size = Math.max(0.55, radius * (1 - way / Math.max(1, reach)) ** 0.62);
     spots.push({ x, y, size: Math.min(size, radius), angle, share });
@@ -116,12 +143,19 @@ function drawVine(picture: Picture, shape: Shape, colors: Tones, grown: number):
     const side = spike % 2 === 0 ? 1 : -1;
     const [outX, outY] = [Math.cos(spot.angle) * side, Math.sin(spot.angle) * side - 0.35];
     const [x, y] = [spot.x + outX * spot.size, spot.y + outY * spot.size];
+    if (stout) {
+      const angle = Math.atan2(outY, outX);
+      arrowHead(picture, x + outX * 4, y + outY * 4, angle, 5.5, 2.6, colors.tipShade);
+      arrowHead(picture, x + outX * 3.4 - 0.4, y + outY * 3.4 - 0.6, angle, 4, 1.4, colors.tip);
+      continue;
+    }
     picture.box(x - 0.5, y - 0.5, 2, 2, colors.tipShade);
     for (const far of [1, 2, 3]) picture.dot(x + outX * far, y + outY * far, colors.tip);
   }
   outline(picture, colors.edge);
   const end = spots.at(-1);
   if (hasRose && end && grown > 0.5) picture.stamp(rose, grown > 0.95 ? 2 : grown > 0.75 ? 1 : 0, end.x, end.y);
+  return spots;
 }
 
 const grownVines = new Map<string, Sprite>();
@@ -139,12 +173,43 @@ export function vineOf(shape: VineShape, color: VineTones): Sprite {
   return sprite;
 }
 
+/** A vine that goes on moving after it has grown, and the places on it where something can bloom. */
+export interface LivingVine {
+  /** First the steps of its growth, then the ones of its swaying. */
+  readonly sprite: Sprite;
+  /** For every frame: where the shares of its length are. */
+  readonly buds: readonly (readonly Spot[])[];
+}
+
+export const SWAY_FRAMES = 8;
+const livingVines = new Map<string, LivingVine>();
+
+export function livingVineOf(shape: VineShape, color: VineTones, shares: readonly number[]): LivingVine {
+  const key = `${shape} ${color} ${shares.join()}`;
+  const known = livingVines.get(key);
+  if (known) return known;
+  const { length } = shapes[shape];
+  const buds: Spot[][] = [];
+  const sprite = paintFrames(Math.round(length * 1.6) + 16, length + 14, VINE_FRAMES + SWAY_FRAMES, (picture, frame) => {
+    const sway = Math.max(0, frame - VINE_FRAMES + 1);
+    const bend = sway > 0 ? 0.24 * Math.sin((sway / SWAY_FRAMES) * Math.PI * 2) : 0;
+    const spots = drawVine(picture, shapes[shape], tones[color], Math.min(1, (frame + 1) / VINE_FRAMES), bend);
+    buds.push(shares.map((share) => {
+      const { x = 0, y = 0 } = spots.find((spot) => spot.share >= share) ?? {};
+      return { x, y };
+    }));
+  }, 4);
+  const vine = { sprite, buds };
+  livingVines.set(key, vine);
+  return vine;
+}
+
 /** A piece of vine that comes out of the ground and goes back in. */
-export const humps: Readonly<Record<VineTones, Sprite>> = {
+export const humps = {
   green: hump(tones.green),
   charred: hump(tones.charred),
   moonlit: hump(tones.moonlit),
-};
+} as const;
 
 function hump({ edge, dark, body, light, tip }: Tones): Sprite {
   return paintFrames(19, 14, 4, (picture, frame) => {

@@ -96,6 +96,7 @@ export const bits = {
   windLeaf: letters(BIG_LEAF, { d: colorCode('leaf', 0), l: colorCode('leaf', 4), m: colorCode('leaf', 3) }),
   autumnLeaf: letters(BIG_LEAF, { d: colorCode('fox', 0), l: colorCode('fox', 3), m: colorCode('fox', 2) }),
   petal: letters(PETAL, { d: colorCode('plum', 1), l: colorCode('plum', 4), m: colorCode('plum', 3) }),
+  pinkPetal: letters(PETAL, { d: glowCode('pink', 0), l: glowCode('plum', 4), m: glowCode('pink', 1) }),
   goldPetal: letters(BIG_PETAL, { d: glowCode('fox', 2), l: glowCode('gold', 2), m: glowCode('gold', 1) }),
 } as const;
 

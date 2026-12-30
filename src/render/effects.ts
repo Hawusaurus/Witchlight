@@ -7,6 +7,7 @@ import { type HitSpot, moonHit, sunHit } from './effects/hits';
 import { breatheOut, celebrate, dissolve, goOut, gust, hurtLight } from './effects/moments';
 import { createMotes } from './effects/motes';
 import { bloom } from './effects/pollen';
+import { createSpells } from './effects/spells';
 import { createStage } from './effects/stage';
 import { createStrikes } from './effects/strikes';
 import type { Picture } from './picture';
@@ -43,6 +44,7 @@ export function createEffects(sprites: Sprites, places: TowerPlaces): Effects {
   const strikes = createStrikes(stage, places);
   const motes = createMotes(stage, flame);
   const afflictions = createAfflictions(stage);
+  const spells = createSpells(stage, sprites);
   /** Which tower a shot comes from, until it lands. */
   const origins = new Map<number, Tower>();
   /** From 0 to 1 during the night. Moonlight gets stronger with it. */
@@ -62,6 +64,7 @@ export function createEffects(sprites: Sprites, places: TowerPlaces): Effects {
   return {
     handle(event) {
       flights.handle(event);
+      spells.handle(event);
       switch (event.type) {
         case 'tower-placed':
           return placeTower(stage, places, event.tower);
@@ -96,7 +99,7 @@ export function createEffects(sprites: Sprites, places: TowerPlaces): Effects {
           flights.clear();
           return goOut(stage, sprites, flame, altar);
         case 'restarted':
-          for (const part of [stage, flights, strikes, motes, afflictions, origins]) part.clear();
+          for (const part of [stage, flights, strikes, motes, afflictions, spells, origins]) part.clear();
           return;
       }
     },
@@ -107,14 +110,17 @@ export function createEffects(sprites: Sprites, places: TowerPlaces): Effects {
       strikes.update(seconds);
       motes.update(seconds);
       afflictions.update(seconds, state, alpha);
+      spells.update(seconds, state);
       if (state.light > 0) for (const tower of state.towers) shimmer(stage, places, tower, seconds);
     },
     drawBelow(picture) {
+      spells.drawBelow(picture);
       stage.draw('below', picture);
       flights.drawBelow(picture);
     },
-    things: () => [...stage.things(), ...afflictions.things()],
+    things: () => [...stage.things(), ...afflictions.things(), ...spells.things()],
     drawAbove(picture) {
+      spells.drawAbove(picture);
       flights.drawAbove(picture);
       stage.draw('above', picture);
       stage.particles.draw(picture);

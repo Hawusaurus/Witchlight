@@ -4,6 +4,12 @@ export const TURN = Math.PI * 2;
 export const easeOut = (t: number): number => 1 - (1 - t) ** 3;
 export const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
+/** The order in which the dots of a square of 4x4 go when something fades. */
+const PATTERN = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+/** Whether a dot is still there when only this share of all dots is left. */
+export const isLeft = (x: number, y: number, share: number): boolean =>
+  share >= 1 || (PATTERN[(y & 3) * 4 + (x & 3)] ?? 0) < share * 16;
+
 /** Every layer is painted over the ones before it, this many pixels larger or smaller than the shape. */
 export type Layers = readonly (readonly [grow: number, paint: Paint])[];
 
@@ -86,7 +92,12 @@ export function star(
     cornersX[corner] = x + Math.cos(turn + (corner / corners) * TURN) * far;
     cornersY[corner] = y + Math.sin(turn + (corner / corners) * TURN) * far;
   }
-  for (let line = Math.floor(y - outer); line <= y + outer; line += 1) {
+  fillCorners(picture, corners, y - outer, y + outer, paint);
+}
+
+/** Fills the shape between the first `corners` corners. */
+function fillCorners(picture: Picture, corners: number, top: number, bottom: number, paint: Paint): void {
+  for (let line = Math.floor(top); line <= bottom; line += 1) {
     const middle = line + 0.5;
     crossings.length = 0;
     for (let corner = 0; corner < corners; corner += 1) {
@@ -100,6 +111,23 @@ export function star(
       picture.box(from, line, to - from, 1, paint);
     }
   }
+}
+
+/** The head of an arrow that points in this direction. Its tip is at x, y. */
+export function arrowHead(
+  picture: Picture,
+  x: number,
+  y: number,
+  angle: number,
+  length: number,
+  half: number,
+  paint: Paint,
+): void {
+  const [dirX, dirY] = [Math.cos(angle), Math.sin(angle)];
+  const [backX, backY] = [x - dirX * length, y - dirY * length];
+  [cornersX[0], cornersX[1], cornersX[2]] = [x, backX - dirY * half, backX + dirY * half];
+  [cornersY[0], cornersY[1], cornersY[2]] = [y, backY + dirX * half, backY - dirX * half];
+  fillCorners(picture, 3, y - length - half, y + length + half, paint);
 }
 
 /** The same star in several colours, from the outline to the bright core. */
