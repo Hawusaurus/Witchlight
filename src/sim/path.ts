@@ -12,6 +12,8 @@ export interface Path {
   readonly length: number;
   /** The spot this far along the path. */
   at(distance: number): PathSpot;
+  /** The spot on the path that is closest to a spot on the ground. */
+  nearest(x: number, z: number): PathSpot;
   /** Distance from a spot on the ground to the middle of the path. */
   distanceTo(x: number, z: number): number;
 }
@@ -66,6 +68,17 @@ export function createPath(corners: readonly GroundPoint[]): Path {
       if (!piece) throw new Error('A path needs at least two different corners');
       const { from, dirX, dirZ, start } = piece;
       return { x: from.x + dirX * (wanted - start), z: from.z + dirZ * (wanted - start), dirX, dirZ };
+    },
+    nearest(x, z) {
+      let nearest: PathSpot = { x, z, dirX: 0, dirZ: 0 };
+      let best = Infinity;
+      for (const { from, dirX, dirZ, length: piece } of pieces) {
+        const along = Math.min(piece, Math.max(0, (x - from.x) * dirX + (z - from.z) * dirZ));
+        const spot = { x: from.x + dirX * along, z: from.z + dirZ * along, dirX, dirZ };
+        const far = distanceBetween(spot, { x, z });
+        if (far < best) [nearest, best] = [spot, far];
+      }
+      return nearest;
     },
     distanceTo(x, z) {
       let best = Infinity;

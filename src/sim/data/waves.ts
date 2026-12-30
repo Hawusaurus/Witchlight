@@ -23,17 +23,17 @@ export const gladeWaves: readonly Wave[] = [
   { strength: 1.4, bonus: 60, groups: [{ enemy: 'hollow', count: 11, gap: 1.8, delay: 0 }] },
   { strength: 1.9, bonus: 70, groups: [{ enemy: 'hound', count: 14, gap: 1.2, delay: 0 }] },
   {
-    strength: 2.8,
+    strength: 2.9,
     bonus: 80,
     groups: [
       { enemy: 'hollow', count: 12, gap: 1.6, delay: 0 },
       { enemy: 'hound', count: 10, gap: 1.1, delay: 12 },
     ],
   },
-  { strength: 4.6, bonus: 90, groups: [{ enemy: 'hollow', count: 20, gap: 1.1, delay: 0 }] },
-  { strength: 7, bonus: 100, groups: [{ enemy: 'hound', count: 26, gap: 0.7, delay: 0 }] },
+  { strength: 5, bonus: 90, groups: [{ enemy: 'hollow', count: 20, gap: 1.1, delay: 0 }] },
+  { strength: 7.8, bonus: 100, groups: [{ enemy: 'hound', count: 26, gap: 0.7, delay: 0 }] },
   {
-    strength: 10.5,
+    strength: 12,
     bonus: 120,
     groups: [
       { enemy: 'hollow', count: 18, gap: 1.2, delay: 0 },
@@ -41,7 +41,7 @@ export const gladeWaves: readonly Wave[] = [
     ],
   },
   {
-    strength: 16,
+    strength: 19,
     bonus: 0,
     groups: [
       { enemy: 'hollow', count: 28, gap: 0.9, delay: 0 },

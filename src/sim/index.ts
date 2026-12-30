@@ -1,4 +1,17 @@
 export { enemies, type EnemyData, type EnemyKind } from './data/enemies';
+export {
+  classNames,
+  heroClasses,
+  type HeroChoice,
+  type HeroClass,
+  type Race,
+  type RaceData,
+  raceNames,
+  raceOf,
+  races,
+  type SpellData,
+  spellOf,
+} from './data/heroes';
 export { HIGHEST_LEVEL, type Part, statsOf, upgradeCostOf } from './data/levels';
 export { type Element, findMerge, type TowerData, type TowerKind, towerKinds, towers } from './data/towers';
 export { createFixedStepper, type FixedStepper } from './fixed-step';
@@ -10,14 +23,19 @@ export { createSimulation, GROWTH_SECONDS, type Simulation, type SimulationOptio
 export { areNeighbours, listSquares, type Square } from './squares';
 export type {
   Command,
+  Decoy,
   Enemy,
   GameEvent,
+  Hero,
   MergeProblem,
   Mover,
   Phase,
   PlacementProblem,
   Shot,
   SimulationState,
+  Spell,
+  SpellAim,
+  SpellProblem,
   Tower,
   UpgradeProblem,
 } from './state';

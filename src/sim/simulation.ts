@@ -1,20 +1,26 @@
 import { enemies as enemyData, type EnemyKind } from './data/enemies';
+import { type DecoyData, type HeroChoice, raceOf, type SpellData, spellOf } from './data/heroes';
 import { type Part, statsOf, upgradeCostOf } from './data/levels';
 import { type BurnData, findMerge, type ShotData, type TowerData, type TowerKind, towers as towerData } from './data/towers';
 import { gladeWaves, type Wave } from './data/waves';
 import { distanceBetween } from './geometry';
-import { type GameMap, gladeMap } from './maps/glade';
+import { type GameMap, gladeMap, type GroundPoint } from './maps/glade';
 import { createPath } from './path';
 import { createRandom } from './random';
 import { areNeighbours, listSquares, type Square } from './squares';
 import type {
   Command,
+  Decoy,
   Enemy,
   GameEvent,
+  Hero,
   MergeProblem,
   PlacementProblem,
   Shot,
   SimulationState,
+  Spell,
+  SpellAim,
+  SpellProblem,
   Tower,
   UpgradeProblem,
 } from './state';
@@ -35,6 +41,7 @@ export interface SimulationOptions {
   readonly waves?: readonly Wave[];
   /** Motes the players start with. */
   readonly motes?: number;
+  readonly heroes?: readonly HeroChoice[];
   readonly onEvent?: (event: GameEvent) => void;
 }
 
@@ -44,10 +51,16 @@ export interface Simulation {
   send(command: Command): void;
   /** Why this tower cannot stand on this square, or undefined if it can. */
   findPlacementProblem(tower: TowerKind, square: number): PlacementProblem | undefined;
+  /** What these players pay for a merge into this tower. */
+  mergeCostOf(kind: TowerKind): number;
   /** Why these towers cannot merge, or undefined if they can. */
   findMergeProblem(first: number, second: number): MergeProblem | undefined;
   /** Why this part of a tower cannot get its next level, or undefined if it can. */
   findUpgradeProblem(tower: number, part: number): UpgradeProblem | undefined;
+  /** Where the spell of a hero lands if a player clicks here, or undefined if there is no enemy that it needs. */
+  findSpellAim(hero: number, x: number, z: number): SpellAim | undefined;
+  /** Why a hero cannot cast its spell here, or undefined if it can. */
+  findSpellProblem(hero: number, x: number, z: number): SpellProblem | undefined;
   /** Moves the game forward by STEP_SECONDS. */
   step(): void;
 }
@@ -74,6 +87,14 @@ interface Shooter extends Writable<Tower> {
   /** How many shots it has fired. */
   fired: number;
 }
+interface Charm extends Writable<Spell> {
+  readonly data: SpellData;
+}
+interface Toy extends Writable<Decoy> {
+  readonly data: DecoyData;
+  /** Enemies that have already played with it. */
+  readonly known: Set<number>;
+}
 interface Flight extends Writable<Shot> {
   readonly targetId: number;
   readonly data: ShotData;
@@ -83,6 +104,8 @@ interface Flight extends Writable<Shot> {
 const WIDEST_LANE = 0.35;
 /** Every enemy is up to this much faster or slower than its kind. */
 const SPEED_SPREAD = 0.07;
+/** A spell for a single enemy takes the closest one, up to this many tiles from the click. */
+const AIM_REACH = 3;
 
 export function createSimulation(seed: number, options: SimulationOptions = {}): Simulation {
   const { map = gladeMap, waves = gladeWaves, motes = START_MOTES, onEvent } = options;
@@ -93,6 +116,9 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
   const walkers: Walker[] = [];
   const shooters: Shooter[] = [];
   const shots: Flight[] = [];
+  const heroes: Writable<Hero>[] = [];
+  const charms: Charm[] = [];
+  const toys: Toy[] = [];
   const commands: Command[] = [];
   /** Enemies of the running wave that are still to come, next one last. */
   let coming: { readonly enemy: EnemyKind; readonly at: number }[] = [];
@@ -110,6 +136,9 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     enemies: walkers,
     towers: shooters,
     shots,
+    heroes,
+    spells: charms,
+    decoys: toys,
   };
 
   const nextId = (): number => (lastId += 1);
@@ -124,6 +153,11 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     return state.motes < towerData[kind].cost ? 'motes' : undefined;
   }
 
+  function mergeCostOf(kind: TowerKind): number {
+    const share = Math.min(1, ...heroes.map((hero) => raceOf(hero).mergeShare ?? 1));
+    return Math.round(towerData[kind].cost * share);
+  }
+
   function squaresOf(tower: Tower): readonly Square[] {
     return squares.filter(({ id }) => tower.squares.includes(id));
   }
@@ -134,7 +168,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     if (!a || !b || !squaresOf(a).some((own) => squaresOf(b).some((other) => areNeighbours(own, other)))) return 'apart';
     const kind = findMerge(a.kind, b.kind);
     if (!kind) return 'kind';
-    return state.motes < towerData[kind].cost ? 'motes' : undefined;
+    return state.motes < mergeCostOf(kind) ? 'motes' : undefined;
   }
 
   function findUpgradeProblem(id: number, index: number): UpgradeProblem | undefined {
@@ -147,7 +181,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
   }
 
   /** Lets a tower grow on these squares. */
-  function build(kind: TowerKind, on: readonly number[], parts: readonly Part[]): Shooter {
+  function build(kind: TowerKind, on: readonly number[], parts: readonly Part[], cost: number): Shooter {
     const spots = squares.filter(({ id }) => on.includes(id));
     const middle = (axis: 'x' | 'z'): number => spots.reduce((sum, spot) => sum + spot[axis], 0) / spots.length;
     const tower: Shooter = {
@@ -163,7 +197,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       pollenWait: 0,
       fired: 0,
     };
-    state.motes -= towerData[kind].cost;
+    state.motes -= cost;
     shooters.push(tower);
     return tower;
   }
@@ -178,7 +212,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       .sort((one, other) => (one.squares[0] ?? 0) - (other.squares[0] ?? 0))
       .flatMap((tower) => tower.parts)
       .sort((one, other) => order.indexOf(one.element) - order.indexOf(other.element));
-    const tower = build(kind, [...a.squares, ...b.squares], parts);
+    const tower = build(kind, [...a.squares, ...b.squares], parts, mergeCostOf(kind));
     onEvent?.({ type: 'towers-merged', parts: [a, b], tower });
   }
 
@@ -191,6 +225,52 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     tower.parts = tower.parts.with(index, part);
     tower.stats = statsOf(tower.kind, tower.parts);
     onEvent?.({ type: 'part-upgraded', tower, part });
+  }
+
+  /** Only a night that has not begun yet can get other heroes. */
+  function chooseHeroes(choices: readonly HeroChoice[]): void {
+    if (state.phase !== 'building' || state.wave > 1 || shooters.length > 0) return;
+    heroes.splice(0, heroes.length, ...choices.map(({ race, heroClass }) => ({ race, heroClass, wait: 0 })));
+    state.fullLight = FULL_LIGHT + heroes.reduce((sum, hero) => sum + (raceOf(hero).light ?? 0), 0);
+    state.light = state.fullLight;
+    onEvent?.({ type: 'heroes-chosen' });
+  }
+
+  function findSpellAim(index: number, x: number, z: number): SpellAim | undefined {
+    const hero = heroes[index];
+    if (!hero) return undefined;
+    // A circle always lies on the path, so that no spell is wasted.
+    if (spellOf(hero).radius !== undefined) {
+      const spot = path.nearest(x, z);
+      return { x: spot.x, z: spot.z };
+    }
+    const target = closestTo({ x, z }, AIM_REACH);
+    return target && { x: target.x, z: target.z, targetId: target.id };
+  }
+
+  function findSpellProblem(index: number, x: number, z: number): SpellProblem | undefined {
+    if (isOver()) return 'over';
+    const hero = heroes[index];
+    if (!hero) return 'gone';
+    if (state.phase !== 'wave') return 'calm';
+    if (hero.wait > 0) return 'wait';
+    return findSpellAim(index, x, z) ? undefined : 'nobody';
+  }
+
+  function cast(index: number, x: number, z: number): void {
+    const [hero, aim] = [heroes[index], findSpellAim(index, x, z)];
+    if (!hero || !aim || findSpellProblem(index, x, z)) return;
+    const data = spellOf(hero);
+    const spell: Charm = { id: nextId(), hero: index, heroClass: hero.heroClass, ...aim, left: data.seconds, data };
+    hero.wait = data.reload;
+    charms.push(spell);
+    onEvent?.({ type: 'spell-cast', spell, hero, enemies: walkers.filter((walker) => isUnder(walker, spell)) });
+    const { decoy } = raceOf(hero);
+    if (!decoy) return;
+    const { x: toyX, z: toyZ } = path.nearest(aim.x, aim.z);
+    const toy: Toy = { id: nextId(), x: toyX, z: toyZ, left: decoy.seconds, data: decoy, known: new Set() };
+    toys.push(toy);
+    onEvent?.({ type: 'decoy-placed', decoy: toy });
   }
 
   function startWave(): void {
@@ -210,17 +290,24 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     walkers.length = 0;
     shooters.length = 0;
     shots.length = 0;
+    charms.length = 0;
+    toys.length = 0;
     coming = [];
-    Object.assign(state, { phase: 'building', wave: 1, light: FULL_LIGHT, motes });
+    for (const hero of heroes) hero.wait = 0;
+    Object.assign(state, { phase: 'building', wave: 1, light: state.fullLight, motes });
     onEvent?.({ type: 'restarted' });
   }
 
   function run(command: Command): void {
     switch (command.type) {
+      case 'choose-heroes':
+        return chooseHeroes(command.heroes);
+      case 'cast-spell':
+        return cast(command.hero, command.x, command.z);
       case 'place-tower': {
         if (findPlacementProblem(command.tower, command.square)) return;
         const parts = towerData[command.tower].parts.map((element): Part => ({ element, level: 1 }));
-        const tower = build(command.tower, [command.square], parts);
+        const tower = build(command.tower, [command.square], parts, towerData[command.tower].cost);
         onEvent?.({ type: 'tower-placed', tower });
         return;
       }
@@ -265,6 +352,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       burning: 0,
       burn: 0,
       sleeping: 0,
+      playing: 0,
       awake: 0,
     };
     place(walker);
@@ -273,18 +361,73 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     walkers.push(walker);
   }
 
+  function closestTo(spot: GroundPoint, reach: number): Walker | undefined {
+    let [closest, best]: [Walker | undefined, number] = [undefined, reach];
+    for (const walker of walkers) {
+      const far = distanceBetween(walker, spot);
+      if (far <= best) [closest, best] = [walker, far];
+    }
+    return closest;
+  }
+
+  const isUnder = (walker: Walker, { targetId, data: { radius }, ...spot }: Charm): boolean =>
+    radius === undefined ? walker.id === targetId : distanceBetween(walker, spot) <= radius;
+
+  /** Several spells do not add up: the strongest one counts. */
+  function harmOn(walker: Walker): number {
+    let harm = 1;
+    for (const charm of charms) if (charm.data.harm && isUnder(walker, charm)) harm = Math.max(harm, charm.data.harm);
+    return harm;
+  }
+
+  /** Takes an enemy out of the game. A spell that was on it jumps to the next one, or is over. */
+  function takeOut(walker: Walker): void {
+    walkers.splice(walkers.indexOf(walker), 1);
+    for (const charm of charms.filter(({ targetId }) => targetId === walker.id)) {
+      const next = closestTo(walker, charm.data.jump ?? 0);
+      if (!next) {
+        charms.splice(charms.indexOf(charm), 1);
+        continue;
+      }
+      charm.targetId = next.id;
+      onEvent?.({ type: 'spell-jumped', spell: charm, enemy: next });
+    }
+  }
+
   /** Takes health from an enemy, and takes it out of the game when nothing is left. */
   function hurt(walker: Walker, damage: number): void {
-    walker.health = Math.max(0, walker.health - damage);
+    walker.health = Math.max(0, walker.health - damage * harmOn(walker));
     if (walker.health > 0) return;
-    walkers.splice(walkers.indexOf(walker), 1);
     state.motes += enemyData[walker.kind].motes;
     onEvent?.({ type: 'enemy-fell', enemy: walker });
+    takeOut(walker);
+  }
+
+  function runSpells(): void {
+    for (const hero of heroes) hero.wait = Math.max(0, hero.wait - STEP_SECONDS);
+    for (const charm of [...charms]) {
+      const target = walkers.find(({ id }) => id === charm.targetId);
+      if (target) Object.assign(charm, { x: target.x, z: target.z });
+      charm.left -= STEP_SECONDS;
+      if (charm.left <= 0) charms.splice(charms.indexOf(charm), 1);
+    }
+    for (const toy of [...toys]) {
+      for (const walker of walkers) {
+        if (toy.known.has(walker.id) || distanceBetween(walker, toy) > toy.data.range) continue;
+        toy.known.add(walker.id);
+        walker.playing = toy.data.play;
+      }
+      toy.left -= STEP_SECONDS;
+      if (toy.left > 0) continue;
+      toys.splice(toys.indexOf(toy), 1);
+      onEvent?.({ type: 'decoy-gone', decoy: toy });
+    }
   }
 
   /** The share of its speed that an enemy keeps. Several towers do not add up: the strongest one counts. */
   function paceOf(walker: Walker): number {
-    if (walker.sleeping > 0) return 0;
+    if (walker.sleeping > 0 || walker.playing > 0) return 0;
+    if (charms.some((charm) => charm.data.holds && isUnder(walker, charm))) return 0;
     let pace = 1;
     for (const tower of shooters) {
       const { thorns, range } = tower.stats;
@@ -304,6 +447,7 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     for (const walker of [...walkers]) {
       walker.awake = Math.max(0, walker.awake - STEP_SECONDS);
       walker.sleeping = Math.max(0, walker.sleeping - STEP_SECONDS);
+      walker.playing = Math.max(0, walker.playing - STEP_SECONDS);
       if (walker.burning <= 0) continue;
       walker.burning = Math.max(0, walker.burning - STEP_SECONDS);
       hurt(walker, walker.burn * STEP_SECONDS);
@@ -320,17 +464,18 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
       walker.distance += walker.speed * paceOf(walker) * STEP_SECONDS;
       place(walker);
       if (walker.distance < path.length) continue;
-      walkers.splice(walkers.indexOf(walker), 1);
       state.light = Math.max(0, state.light - enemyData[walker.kind].harm);
       onEvent?.({ type: 'light-hurt', enemy: walker });
+      takeOut(walker);
     }
   }
 
   const closestToLight = (a: Walker, b: Walker): number => b.distance - a.distance;
 
-  /** Aims at the enemy in range that is closest to the Witchlight. */
+  /** Aims at an enemy in range that a hunter has marked, or else at the one closest to the Witchlight. */
   function shoot(tower: Shooter, volley: readonly ShotData[], inRange: readonly Walker[]): void {
-    const [target] = inRange.toSorted(closestToLight);
+    const marked = inRange.filter(({ id }) => charms.some(({ targetId }) => targetId === id));
+    const [target] = (marked.length > 0 ? marked : inRange).toSorted(closestToLight);
     const turn = tower.fired % volley.length;
     const data = volley[turn];
     if (!target || !data) return;
@@ -435,17 +580,23 @@ export function createSimulation(seed: number, options: SimulationOptions = {}):
     state.phase = 'building';
   }
 
+  if (options.heroes) chooseHeroes(options.heroes);
+
   return {
     state,
     send: (command) => void commands.push(command),
     findPlacementProblem,
+    mergeCostOf,
     findMergeProblem,
     findUpgradeProblem,
+    findSpellAim,
+    findSpellProblem,
     step() {
       state.tick += 1;
       for (const command of commands.splice(0)) run(command);
       if (state.phase === 'lost') return;
       if (state.phase === 'wave') moveEnemies();
+      runSpells();
       burnEnemies();
       useTowers();
       moveShots();

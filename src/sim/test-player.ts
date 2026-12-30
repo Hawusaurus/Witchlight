@@ -2,9 +2,9 @@ import { type TowerKind, towers as towerData } from './data/towers';
 import { distanceBetween } from './geometry';
 import { gladeMap } from './maps/glade';
 import { createPath } from './path';
-import { createSimulation, STEP_SECONDS, type SimulationOptions } from './simulation';
+import { createSimulation, type Simulation, STEP_SECONDS, type SimulationOptions } from './simulation';
 import { listSquares } from './squares';
-import type { SimulationState } from './state';
+import type { Enemy, SimulationState } from './state';
 
 /** One thing a computer player saves up for. */
 export type Wish =
@@ -40,6 +40,26 @@ export function rankPairs(range: number): readonly (readonly [number, number])[]
   const pairs = gladeMap.plots.flatMap((_, plot) => [[plot * 4, plot * 4 + 1] as const, [plot * 4 + 2, plot * 4 + 3] as const]);
   const view = ([a, b]: readonly [number, number]): number => viewFrom(a, range) + viewFrom(b, range);
   return pairs.sort((a, b) => view(b) - view(a) || a[0] - b[0]);
+}
+
+/** Enemies this close together count as a crowd, in tiles. */
+const CROWD = 2.3;
+
+/** Casts every spell as soon as it is ready, on the largest crowd that a tower can reach. */
+function castSpells({ state, send, findSpellProblem }: Simulation): void {
+  state.heroes.forEach(({ wait }, hero) => {
+    if (wait > 0 || state.phase !== 'wave') return;
+    const isReached = (enemy: Enemy): boolean =>
+      state.towers.some((tower) => distanceBetween(tower, enemy) <= towerData[tower.kind].range);
+    const crowdAt = (enemy: Enemy): number => state.enemies.filter((other) => distanceBetween(other, enemy) <= CROWD).length;
+    const [best] = state.enemies
+      .filter(isReached)
+      .map((enemy) => ({ enemy, crowd: crowdAt(enemy) }))
+      .sort((a, b) => b.crowd - a.crowd || b.enemy.distance - a.enemy.distance);
+    if (!best || best.crowd < 2) return;
+    const { x, z } = best.enemy;
+    if (!findSpellProblem(hero, x, z)) send({ type: 'cast-spell', hero, x, z });
+  });
 }
 
 /**
@@ -78,6 +98,7 @@ export function playNight(
       onWave?.(state);
       simulation.send({ type: 'start-wave' });
     }
+    castSpells(simulation);
     simulation.step();
   }
   return state;

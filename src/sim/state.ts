@@ -1,4 +1,5 @@
 import type { EnemyKind } from './data/enemies';
+import type { HeroChoice, HeroClass } from './data/heroes';
 import type { Part } from './data/levels';
 import type { TowerKind } from './data/towers';
 
@@ -24,6 +25,8 @@ export interface Enemy extends Mover {
   readonly burning: number;
   /** Seconds that it goes on sleeping. */
   readonly sleeping: number;
+  /** Seconds that it goes on playing with a decoy. */
+  readonly playing: number;
 }
 
 export interface Tower {
@@ -49,6 +52,43 @@ export interface Shot extends Mover {
   readonly aimZ: number;
 }
 
+/** The character of a player. It stands in the glade and casts its spell where the player clicks. */
+export interface Hero extends HeroChoice {
+  /** Seconds until its spell is ready again. */
+  readonly wait: number;
+}
+
+/** A spell at work. */
+export interface Spell {
+  readonly id: number;
+  /** Which of the heroes has cast it. */
+  readonly hero: number;
+  readonly heroClass: HeroClass;
+  /** The middle of its circle, or the place of its enemy. */
+  readonly x: number;
+  readonly z: number;
+  /** Seconds until it is over. */
+  readonly left: number;
+  /** The enemy it is on, for spells without a circle. */
+  readonly targetId?: number;
+}
+
+/** A toy that enemies stop for. */
+export interface Decoy {
+  readonly id: number;
+  readonly x: number;
+  readonly z: number;
+  /** Seconds until it is gone. */
+  readonly left: number;
+}
+
+/** Where a spell is going to land. */
+export interface SpellAim {
+  readonly x: number;
+  readonly z: number;
+  readonly targetId?: number;
+}
+
 /**
  * - `building`: the dark waits until the players start the next wave.
  * - `wave`: enemies are on their way.
@@ -71,10 +111,17 @@ export interface SimulationState {
   readonly enemies: readonly Enemy[];
   readonly towers: readonly Tower[];
   readonly shots: readonly Shot[];
+  readonly heroes: readonly Hero[];
+  readonly spells: readonly Spell[];
+  readonly decoys: readonly Decoy[];
 }
 
 /** The only way for players to change the game. */
 export type Command =
+  /** One hero for every player. Only before the first tower of the night. */
+  | { readonly type: 'choose-heroes'; readonly heroes: readonly HeroChoice[] }
+  /** Casts the spell of a hero, counted from 0, close to a spot on the ground. */
+  | { readonly type: 'cast-spell'; readonly hero: number; readonly x: number; readonly z: number }
   | { readonly type: 'place-tower'; readonly tower: TowerKind; readonly square: number }
   /** Turns two towers into one that stands on the squares of both. Their parts keep their levels. */
   | { readonly type: 'merge-towers'; readonly towers: readonly [number, number] }
@@ -92,6 +139,9 @@ export type MergeProblem = 'apart' | 'kind' | 'motes' | 'over';
 /** Why a part cannot be upgraded. `gone`: there is no such tower or part. `highest`: it has no next level. */
 export type UpgradeProblem = 'gone' | 'highest' | 'motes' | 'over';
 
+/** Why a hero cannot cast. `calm`: no wave is running. `wait`: its last spell was too recent. `nobody`: no enemy is there. */
+export type SpellProblem = 'gone' | 'calm' | 'wait' | 'nobody' | 'over';
+
 /** Things that happen in a single step, for effects and sound. */
 export type GameEvent =
   | { readonly type: 'tower-placed'; readonly tower: Tower }
@@ -105,6 +155,13 @@ export type GameEvent =
   | { readonly type: 'tower-struck'; readonly tower: Tower; readonly enemies: readonly Enemy[] }
   /** Pollen puts these enemies to sleep. */
   | { readonly type: 'tower-bloomed'; readonly tower: Tower; readonly enemies: readonly Enemy[] }
+  /** The enemies are the ones it caught at once. */
+  | { readonly type: 'spell-cast'; readonly spell: Spell; readonly hero: Hero; readonly enemies: readonly Enemy[] }
+  /** Its enemy has fallen, and it is on this one now. */
+  | { readonly type: 'spell-jumped'; readonly spell: Spell; readonly enemy: Enemy }
+  | { readonly type: 'decoy-placed'; readonly decoy: Decoy }
+  | { readonly type: 'decoy-gone'; readonly decoy: Decoy }
+  | { readonly type: 'heroes-chosen' }
   | { readonly type: 'enemy-fell'; readonly enemy: Enemy }
   | { readonly type: 'light-hurt'; readonly enemy: Enemy }
   | { readonly type: 'wave-started' }
