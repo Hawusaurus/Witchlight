@@ -1,0 +1,32 @@
+appId: com.hawusaurus.witchlight
+productName: Witchlight
+directories:
+  output: release
+files:
+  - out/**
+  - build/icon.ico
+electronLanguages:
+  - en-US
+
+# Compressing takes many minutes, so normal builds skip it. For a small download:
+# npm run dist -- -c.compression=normal
+compression: store
+
+# Windows Smart App Control blocks unsigned programs it does not know. It knows
+# the original electron.exe, so that file is only renamed, never changed: no
+# embedded icon, no fuses, no asar integrity. It also blocks an unsigned .exe
+# installer, but not an .msi. All of this can go once the game is signed.
+electronDist: node_modules/electron/dist
+disableAsarIntegrity: true
+win:
+  signAndEditExecutable: false
+  target:
+    - target: msi
+      arch: x64
+msi:
+  artifactName: Witchlight-${version}.${ext}
+  oneClick: false
+  perMachine: false
+  # The self-check at the end of the build only runs with admin rights.
+  additionalLightArgs:
+    - -sval

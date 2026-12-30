@@ -9,8 +9,9 @@ This file is the single source of project rules for every coding agent.
 
 ## Status
 
-No game code yet. The commands and folders below are the agreed target, and the
-project setup commit has to make them real. Update this section when it does.
+The project setup works: an empty night scene in a desktop window, the core of the
+simulation with tests, and a Windows installer. There is no gameplay yet.
+`src/net/` and `assets/` do not exist until something needs them.
 
 ## Fixed requirements
 
@@ -40,36 +41,41 @@ Do not build on these as if they were decided. Ask first.
 - TypeScript in strict mode, with Three.js for rendering.
 - Electron for the desktop app. It ships its own Chromium, so the graphics
   behave the same on every machine.
+- Three.js runs through `WebGPURenderer`, imported from `three/webgpu`. It falls
+  back to WebGL 2 by itself.
 - electron-vite for development and builds, electron-builder for the installer.
 - Vitest for tests.
 - npm as the package manager. Commit `package-lock.json`.
 
 ## Commands
 
-| Command | What it must do |
+| Command | What it does |
 |---|---|
 | `npm install` | Set up a fresh clone, with no manual steps after it |
 | `npm run dev` | Start the game in a desktop window with live reload |
 | `npm run check` | Type-check and run all tests |
 | `npm run build` | Build the app without packaging it |
-| `npm run dist` | Create the Windows installer |
+| `npm run dist` | Create the Windows installer in `release/` |
 
 ## Structure
 
-| Folder | Contents |
+| Path | Contents |
 |---|---|
+| `index.html`, `src/main.ts` | Entry point that connects simulation and rendering |
 | `src/sim/` | Game rules: waves, towers, bindings, damage, levelling |
 | `src/render/` | Three.js scenes, materials, effects, animation |
 | `src/ui/` | Menus and in-game interface |
 | `src/net/` | Co-op connection and syncing |
 | `src/desktop/` | Electron main process and preload |
 | `assets/` | Models, textures, sound |
+| `build/` | App icon. `icon.svg` is the source, and its `#small` view is used below 64 px |
 | `docs/` | Game design |
 
 Rules that keep co-op possible without a rewrite:
 
 - `src/sim/` never imports Three.js, Electron, the DOM or anything from the
-  other folders. It has to run in a plain Node test.
+  other folders. It has to run in a plain Node test. `tsconfig.sim.json` and
+  `src/sim/boundaries.test.ts` enforce this.
 - The simulation runs in fixed time steps and takes its randomness from a seeded
   generator. No `Math.random()` or `Date.now()` in `src/sim/`.
 - Players change the game only by sending commands to the simulation, in solo
@@ -81,6 +87,20 @@ Rules that keep co-op possible without a rewrite:
 
 - Keep `contextIsolation` and `sandbox` on, and `nodeIntegration` off.
 - The game reaches the system only through a small typed preload API.
+
+## Windows installer
+
+Smart App Control is on for the main development PC and blocks unsigned programs
+it does not know. Until the game is signed:
+
+- Ship an `.msi`. An unsigned `.exe` installer was tested and is blocked.
+- Never change the Electron `.exe`, only rename it. That rules out an embedded
+  icon, Electron fuses and asar integrity. The window, taskbar and shortcuts get
+  the icon from `build/icon.ico` instead.
+- Never suggest turning Smart App Control off.
+- After changing Electron or the installer settings, install the result and start
+  the game from there. Blocked programs show up as event 3077 in the Windows log
+  `Microsoft-Windows-CodeIntegrity/Operational`.
 
 ## Graphics
 

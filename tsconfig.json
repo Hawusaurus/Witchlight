@@ -1,0 +1,8 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.sim.json" },
+    { "path": "./tsconfig.game.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}
