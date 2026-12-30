@@ -12,6 +12,10 @@ export interface GameMap {
   readonly witchlight: GroundPoint;
   /** Radius around the Witchlight that is always free of forest. */
   readonly gladeRadius: number;
+  /** Space around the Witchlight that its altar takes up. */
+  readonly altarRadius: number;
+  /** How far from the middle of the path towers can stand. */
+  readonly buildReach: number;
   /** Corners of the enemy path, from the forest edge to the Witchlight. */
   readonly path: readonly GroundPoint[];
   readonly pathWidth: number;
@@ -22,6 +26,8 @@ export const gladeMap: GameMap = {
   depth: 28,
   witchlight: { x: 11, z: 1.5 },
   gladeRadius: 8.5,
+  altarRadius: 3.1,
+  buildReach: 4,
   path: [
     { x: -27, z: -8.5 },
     { x: -19, z: -8 },

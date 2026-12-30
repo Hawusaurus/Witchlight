@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { gladeMap } from '../sim';
-import { createTerrain, smoothPath } from './terrain';
+import { gladeMap, smoothPath } from '../sim';
+import { createTerrain } from './terrain';
 
 describe('createTerrain', () => {
   const terrain = createTerrain(gladeMap);

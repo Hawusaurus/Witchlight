@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createRandom, gladeMap } from '../sim';
+import { createRandom, gladeMap, smoothPath } from '../sim';
 import { CAMERA_TILT } from './camera';
 import { FOREST_LAYERS, scatter, type TakenSpace } from './scatter';
-import { createTerrain, smoothPath } from './terrain';
+import { createTerrain } from './terrain';
 
 const terrain = createTerrain(gladeMap);
 
